@@ -27,6 +27,15 @@ export class ForestScene extends FieldScene {
     return this.entry === 'city' ? { x: EAST_EXIT.x - 30, y: EAST_EXIT.y } : { x: CAMPFIRE.x + 36, y: CAMPFIRE.y + 30 };
   }
 
+  mapGround() { return 'forest_ground'; }
+  mapMarkers() {
+    return [
+      { id: 'campfire', x: CAMPFIRE.x, y: CAMPFIRE.y, label: 'Костёр (отдых)', color: '#ffb860' },
+      { id: 'hermit', x: HERMIT_POS.x, y: HERMIT_POS.y, label: 'Отшельник', color: '#6ff0e0' },
+      { id: 'toCity', x: EAST_EXIT.x + 10, y: EAST_EXIT.y, label: '→ Остенград', color: '#e0b040', dy: 10 },
+    ];
+  }
+
   respawnPoint() { return { x: CAMPFIRE.x + 36, y: CAMPFIRE.y + 30 }; }
 
   onEnter() {

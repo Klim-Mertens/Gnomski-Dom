@@ -41,7 +41,7 @@ export class TitleScene extends Phaser.Scene {
     const contLabel = this.saveData ? `Enter — продолжить за ${HEROES[this.saveData.hero].name} (ур. ${this.saveData.level})   ·   N — новая игра` : 'Enter или клик — начать';
     txt(this, W / 2, 219, '← → выбрать героя.  Двое других пойдут спутниками.', 8, '#c8b8a8', { origin: 0.5 });
     txt(this, W / 2, 233, contLabel, 8, '#e0b040', { origin: 0.5 });
-    txt(this, W / 2, 254, 'WASD — ходить · ЛКМ/J — удар · Пробел — перекат · R — ярость · E — действие · M — звук', 7, '#8a7e98', { origin: 0.5 });
+    txt(this, W / 2, 254, 'WASD — ходить · ЛКМ/J — удар · Пробел — перекат · R — ярость · E — действие · Tab — карта · M — звук', 7, '#8a7e98', { origin: 0.5 });
 
     const k = this.input.keyboard;
     k.on('keydown-LEFT', () => { this.sel = (this.sel + 2) % 3; this.refresh(); });

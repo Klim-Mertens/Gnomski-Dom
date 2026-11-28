@@ -1,0 +1,37 @@
+// План действий: цепочка заданий сюжета. Текущее задание — первое невыполненное.
+// where — в какой локации его делать, target — метка на карте этой локации (см. mapMarkers() у сцен).
+export const QUESTS = [
+  { id: 'hermit', text: 'Найди отшельника на востоке леса', where: 'Forest', target: 'hermit', done: (f) => f.bottlesDone },
+  { id: 'city', text: 'Иди по тропе на восток, в Остенград', where: 'Forest', target: 'toCity', done: (f) => f.seenCity },
+  { id: 'bazaar', text: 'Пройди через базар на площади', where: 'City', target: 'plaza', done: (f) => f.bazaarDone },
+  { id: 'castle', text: 'Поднимись к замку Регента на севере города', where: 'City', target: 'toFortress', done: (f) => f.seenFortress },
+  { id: 'rota', text: 'Перебей Серую Роту в цитадели', where: 'Fortress', target: 'enemies', done: (f) => f.rotaDone },
+  { id: 'door', text: 'Постучи в дверь донжона', where: 'Fortress', target: 'door', done: (f) => f.doorKnocked },
+  { id: 'end', text: 'Продолжение следует: Регент ждёт за дверью', where: 'Fortress', target: 'door', done: () => false },
+];
+
+export const LOCATIONS = [
+  { key: 'Forest', name: 'Лес Хмарь', seen: () => true },
+  { key: 'City', name: 'Остенград', seen: (f) => f.seenCity },
+  { key: 'Fortress', name: 'Цитадель', seen: (f) => f.seenFortress },
+];
+
+// Как пройти из одной локации в другую: какой выход искать на карте
+const ROUTE = {
+  Forest: { City: 'toCity', Fortress: 'toCity' },
+  City: { Forest: 'toForest', Fortress: 'toFortress' },
+  Fortress: { City: 'toCity', Forest: 'toCity' },
+};
+const LOC_NAME = Object.fromEntries(LOCATIONS.map((l) => [l.key, l.name]));
+
+export function currentQuest(flags) {
+  return QUESTS.find((q) => !q.done(flags || {})) || QUESTS[QUESTS.length - 1];
+}
+
+// Куда вести игрока в этой локации: { markerId, text }
+export function guide(sceneKey, flags) {
+  const q = currentQuest(flags);
+  if (q.where === sceneKey) return { quest: q, markerId: q.target, text: q.text };
+  const via = ROUTE[sceneKey]?.[q.where];
+  return { quest: q, markerId: via, text: `${q.text} (${LOC_NAME[q.where]})` };
+}

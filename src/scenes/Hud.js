@@ -16,7 +16,11 @@ export class HudScene extends Phaser.Scene {
     this.glare = this.add.image(4, 4, 'hud_flask_glare').setOrigin(0);
     this.lvl = txt(this, 40, 3, '', 8, '#e0c890', { bold: true });
     this.rageHint = txt(this, 146, 26, 'R!', 8, '#ff9a3a', { bold: true }).setVisible(false);
-    this.status = txt(this, 8, 46, '', 8, '#8ad040');
+    this.status = txt(this, 8, 58, '', 8, '#8ad040');
+    // текущее задание из плана + стрелка к цели (Tab — карта)
+    this.goal = txt(this, 8, 44, '', 8, '#ffe08a', { strokeThickness: 2 });
+    this.goalHint = txt(this, this.scale.width - 8, this.scale.height - 10, 'Tab — карта и план', 7, '#8a7e98', { origin: [1, 0.5] });
+    this.arrow = this.add.graphics();
     this.compNames = this.forest.companions.map((c, i) =>
       txt(this, this.scale.width - 8, 8 + i * 18, HEROES[c.cid].name, 8, '#c8b8a8', { origin: [1, 0] }));
     this.noStamFlash = 0;
@@ -64,10 +68,39 @@ export class HudScene extends Phaser.Scene {
         .setText(HEROES[c.cid].name + (c.down ? ' (поднять: стой рядом)' : ''));
     });
 
+    this.drawGuide(f, time);
+
     const left = st.stinkUntil - f.time.now;
     if (left > 0) {
       const m = Math.floor(left / 60000), sec = Math.floor((left % 60000) / 1000).toString().padStart(2, '0');
       this.status.setText(`☁ Смердящий ${m}:${sec}`);
     } else this.status.setText('');
+  }
+
+  drawGuide(f, time) {
+    const g = f.questGuide();
+    this.goal.setText(`▶ ${g.text}`);
+    this.arrow.clear();
+    if (!g.pt || f.dialogue?.active) return;
+    const cam = f.cameras.main, W = this.scale.width, H = this.scale.height;
+    const sx = (g.pt.x - cam.worldView.x) * cam.zoom, sy = (g.pt.y - cam.worldView.y) * cam.zoom;
+    const bob = Math.sin(time / 180) * 2;
+    this.arrow.fillStyle(0xe0b040, 1).lineStyle(1, 0x0e0c12, 1);
+    if (sx > 8 && sx < W - 8 && sy > 20 && sy < H - 8) {
+      // цель на экране — стрелка над ней
+      const y = sy - 50 + bob;
+      this.arrow.fillTriangle(sx - 5, y - 6, sx + 5, y - 6, sx, y);
+      this.arrow.strokeTriangle(sx - 5, y - 6, sx + 5, y - 6, sx, y);
+      return;
+    }
+    // цель за экраном — стрелка у края, смотрит в её сторону
+    const cx = W / 2, cy = H / 2, a = Math.atan2(sy - cy, sx - cx);
+    const m = 18, kx = (W / 2 - m) / Math.abs(Math.cos(a) || 1e-3), ky = (H / 2 - m) / Math.abs(Math.sin(a) || 1e-3);
+    const r = Math.min(kx, ky) + bob;
+    const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+    const p = (d, s) => ({ x: x + Math.cos(a + s) * d, y: y + Math.sin(a + s) * d });
+    const t1 = p(8, 0), t2 = p(6, 2.4), t3 = p(6, -2.4);
+    this.arrow.fillTriangle(t1.x, t1.y, t2.x, t2.y, t3.x, t3.y);
+    this.arrow.strokeTriangle(t1.x, t1.y, t2.x, t2.y, t3.x, t3.y);
   }
 }

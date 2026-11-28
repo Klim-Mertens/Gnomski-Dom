@@ -155,10 +155,20 @@ export class BottlesScene extends Phaser.Scene {
       this.sub.setText('Шестая бутылка треснула прямо в руке и окатила тебя чем-то тёплым, зелёным и едким.\nОтшельник ржёт так, что падает с пня.');
       this.tweens.add({ targets: this.hero, x: { from: 66, to: 74 }, duration: 50, yoyo: true, repeat: 12 });
     });
-    this.time.delayedCall(5200, () => { this.big.setColor('#f0f4ff'); this.nextBottle(); });
+    // Надпись висит, пока игрок сам не нажмёт пробел (или клик)
+    this.time.delayedCall(2600, () => {
+      this.state = 'stinkwait';
+      this.hint.setText('Пробел — дальше');
+    });
   }
 
   press() {
+    if (this.state === 'stinkwait') {
+      this.sfx('s_click');
+      this.big.setColor('#f0f4ff');
+      this.nextBottle();
+      return;
+    }
     if (this.state === 'aim') {
       this.lock = { ...this.aim };
       this.sfx('s_click');
