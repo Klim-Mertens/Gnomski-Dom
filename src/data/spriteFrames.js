@@ -1,0 +1,10 @@
+// Размеры кадров спрайтов. Старые персонажи — 80x80 (ноги на 97% высоты),
+// новые (стиль «Ржавая сталь», крупнее и с анимацией по скелету) — свой размер кадра и линия ног.
+const OLD = { w: 80, h: 80, feet: 77.6 };
+export const SPRITE_FRAMES = {
+  valder: { w: 122, h: 140, feet: 106 },
+  hollow: { w: 86, h: 130, feet: 100 },
+};
+export const frameOf = (key) => SPRITE_FRAMES[key] || OLD;
+// Точка опоры спрайта по вертикали (ноги) — для setOrigin(0.5, originY(key))
+export const originY = (key) => { const f = frameOf(key); return f.feet / f.h; };

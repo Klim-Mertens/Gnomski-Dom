@@ -4,6 +4,7 @@ import { txt } from '../systems/ui.js';
 import { load, defaultSave, save, wipe } from '../systems/save.js';
 import { buildLandscape } from './Intro.js';
 import { audio } from '../systems/audio.js';
+import { originY } from '../data/spriteFrames.js';
 
 // Экран предупреждения 18+ и выбора героя
 export class TitleScene extends Phaser.Scene {
@@ -26,7 +27,7 @@ export class TitleScene extends Phaser.Scene {
     this.cards = HERO_IDS.map((id, i) => {
       const x = W / 2 + (i - 1) * 140, y = 128;
       const frame = this.add.rectangle(x, y + 5, 128, 158, 0x0d0814, 0.82).setStrokeStyle(1, 0x3a3054);
-      const spr = this.add.sprite(x, y + 4, id).setOrigin(0.5, 0.97).play(`${id}_idle`);
+      const spr = this.add.sprite(x, y + 4, id).setOrigin(0.5, originY(id)).play(`${id}_idle`);
       const h = HEROES[id];
       txt(this, x, y + 15, h.name, 11, '#e8dccc', { origin: 0.5, bold: true });
       txt(this, x, y + 28, h.title, 8, '#6ff0e0', { origin: 0.5 });

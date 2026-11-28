@@ -113,7 +113,7 @@ export class FortressScene extends FieldScene {
   buildAtmosphere() {
     const W = this.scale.width, H = this.scale.height;
     // Фиолетовая ночь поверх всего, огни — сверху
-    this.add.rectangle(0, 0, W, H, 0xa088d8).setOrigin(0).setScrollFactor(0).setDepth(5900).setBlendMode('MULTIPLY');
+    this.add.rectangle(0, 0, W, H, 0xc0b0ea).setOrigin(0).setScrollFactor(0).setDepth(5900).setBlendMode('MULTIPLY');
     this.fogA = this.add.tileSprite(0, 0, W, H, 'fog0').setOrigin(0).setScrollFactor(0).setDepth(6200).setTint(0xb090e0).setAlpha(0.6);
     this.fogB = this.add.tileSprite(0, 0, W, H, 'fog1').setOrigin(0).setScrollFactor(0).setDepth(6201).setTint(0x9070c8).setAlpha(0.45);
     // пепел и искры в воздухе

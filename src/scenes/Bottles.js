@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { txt } from '../systems/ui.js';
 import { WORLD } from '../gfx/palette.js';
 import { audio } from '../systems/audio.js';
+import { originY } from '../data/spriteFrames.js';
 
 // Мини-игра: 10 бутылок в сосну. Точность (прицел) + реакция (сила броска).
 // Шестая бутылка ВСЕГДА трескается в руке и обливает героя вонючей жижей.
@@ -72,7 +73,7 @@ export class BottlesScene extends Phaser.Scene {
     this.squirrelTail = this.add.rectangle(this.treeX + 25, 60, 4, 8, 0xc06a3a).setVisible(false);
 
     // Герой и отшельник на пне (ржёт над тобой)
-    this.hero = this.add.sprite(70, 238, this.heroId, 0).setOrigin(0.5, 0.97).play(`${this.heroId}_idle`);
+    this.hero = this.add.sprite(70, 238, this.heroId, 0).setOrigin(0.5, originY(this.heroId)).play(`${this.heroId}_idle`);
     this.add.ellipse(440, 236, 30, 8, 0x3a2818);
     this.hermitSpr = this.add.sprite(440, 236, 'hermit', 0).setOrigin(0.5, 0.97).setFlipX(true).play('hermit_idle');
     const lamp = this.add.image(425, 174, 'glow').setTint(0xffc070).setScale(1.5).setAlpha(0.6).setBlendMode('ADD');
