@@ -2,10 +2,11 @@ import Phaser from 'phaser';
 import { buildFxTextures } from '../gfx/sprites.js';
 import { preloadAudio, audio } from '../systems/audio.js';
 import { txt } from '../systems/ui.js';
+import { frameOf } from '../data/spriteFrames.js';
 
 export const SPRITES = ['valder', 'edrik', 'yarka', 'hollow', 'wolf', 'hermit', 'merchant', 'marishka', 'crazy', 'guard', 'soldier'];
 export const FRAME = 80;
-const FPS = { idle: 5, walk: 10, attack: 14, dodge: 16, hurt: 8, dead: 1 };
+const FPS = { idle: 5, walk: 10, attack: 14, dodge: 16, hurt: 8, dead: 1, die: 10 };
 
 // Загрузка графики и звука + экран «нажми любую клавишу»
 // (браузеры не дают играть звук, пока игрок ничего не нажал)
@@ -23,8 +24,8 @@ export class BootScene extends Phaser.Scene {
     this.load.json('forestPath', G + 'forest_path.json');
     this.load.json('cityLayout', G + 'city_layout.json');
     this.load.json('fortressLayout', G + 'fortress_layout.json');
-    SPRITES.forEach((k) => this.load.spritesheet(k, G + k + '.png', { frameWidth: FRAME, frameHeight: FRAME }));
-    ['forest_ground', 'fog0', 'fog1', 'ray',
+    SPRITES.forEach((k) => { const f = frameOf(k); this.load.spritesheet(k, G + k + '.png', { frameWidth: f.w, frameHeight: f.h }); });
+    ['forest_ground', 'fog0', 'fog1', 'ray', 'hud_flask', 'hud_flask_liquid', 'hud_flask_glare',
       'tree0', 'tree1', 'tree2', 'tree3', 'tree4', 'bush0', 'bush1', 'bush2', 'fern0', 'fern1', 'rock0', 'rock1',
       'cs_sky', 'cs_mtn_far', 'cs_fog_far', 'cs_mtn_near', 'cs_pines_far', 'cs_tower', 'cs_fog_near', 'cs_pines_near',
       // город

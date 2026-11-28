@@ -167,8 +167,8 @@ export class ForestScene extends FieldScene {
         .setScale(rnd.realInRange(0.8, 1.3));
       this.tweens.add({ targets: r, alpha: 0.2, duration: rnd.between(2500, 5000), yoyo: true, repeat: -1, ease: 'Sine.inOut', delay: rnd.between(0, 3000) });
     }
-    this.fogA = this.add.tileSprite(0, 0, W, H, 'fog0').setOrigin(0).setScrollFactor(0).setDepth(6500).setTint(0xd8f0d8).setAlpha(0.9);
-    this.fogB = this.add.tileSprite(0, 0, W, H, 'fog1').setOrigin(0).setScrollFactor(0).setDepth(6501).setTint(0xc8e8d0).setAlpha(0.7);
+    this.fogA = this.add.tileSprite(0, 0, W, H, 'fog0').setOrigin(0).setScrollFactor(0).setDepth(6500).setTint(0xd8f0d8).setAlpha(0.35);
+    this.fogB = this.add.tileSprite(0, 0, W, H, 'fog1').setOrigin(0).setScrollFactor(0).setDepth(6501).setTint(0xc8e8d0).setAlpha(0.25);
     this.add.particles(0, 0, 'px', {
       x: { min: 0, max: this.worldW }, y: { min: 0, max: this.worldH }, lifespan: 4000,
       speedX: { min: -6, max: 6 }, speedY: { min: -6, max: 6 },

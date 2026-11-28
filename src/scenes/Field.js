@@ -5,12 +5,13 @@ import { WORLD } from '../gfx/palette.js';
 import { txt, Dialogue } from '../systems/ui.js';
 import { save } from '../systems/save.js';
 import { audio } from '../systems/audio.js';
+import { originY, frameOf } from '../data/spriteFrames.js';
 
 // Общая основа для локаций с героем: движение, бой, спутники, враги, уровни, смерть,
 // предметы для взаимодействия (E) и выходы в другие локации.
 // Лес, город и цитадель наследуют этот класс и рисуют свой мир.
 
-export const ORIGIN_Y = 0.97;   // ноги персонажа в кадре 80x80
+export const ORIGIN_Y = 0.97;   // ноги персонажа в старом кадре 80x80 (новые — см. data/spriteFrames.js)
 export const RANGE_K = 1.6;     // персонажи крупные — дальность оружия тоже
 
 // Типы врагов. hp — здоровье, dmg — урон, speed — скорость, xp — опыт,
@@ -112,8 +113,10 @@ export class FieldScene extends Phaser.Scene {
 
   // ---------- ПЕРСОНАЖИ ----------
   makeActor(key, x, y, body = [18, 10, 31, 66]) {
-    const s = this.physics.add.sprite(x, y, key, 0).setOrigin(0.5, ORIGIN_Y);
-    s.body.setSize(body[0], body[1]).setOffset(body[2], body[3]);
+    const s = this.physics.add.sprite(x, y, key, 0).setOrigin(0.5, originY(key));
+    // хитбокс задан для кадра 80x80 — переносим его к ногам в кадре любого размера
+    const f = frameOf(key);
+    s.body.setSize(body[0], body[1]).setOffset(body[2] + (f.w - 80) / 2, body[3] + (f.feet - 77.6));
     s.setCollideWorldBounds(true);
     s.play(`${key}_idle`);
     s.animLock = 0;
@@ -383,7 +386,9 @@ export class FieldScene extends Phaser.Scene {
 
     const heavy = this.combo === 2;
     // Анимация удара: замах -> удар (кадр 3 из 5) -> возврат. Под скорость оружия героя.
-    const fps = Math.max(14, 5 / (w.cooldown * 0.9 / 1000)) * (heavy ? 0.85 : 1);
+    // число кадров удара у героев разное (старые — 5, новые — 11): скорость подгоняем под оружие
+    const nAtk = this.anims.get(`${p.texture.key}_attack`)?.frames.length || 5;
+    const fps = Math.max(14, nAtk / (w.cooldown * 0.9 / 1000)) * (heavy ? 0.85 : 1);
     const len = this.oneShot(p, 'attack', { frameRate: fps });
     this.sfx(heavy ? 's_swing_heavy' : 's_swing', { volume: 0.7 });
 
@@ -467,9 +472,17 @@ export class FieldScene extends Phaser.Scene {
     const pool = this.add.ellipse(x, y - 2, Phaser.Math.Between(22, 34), Phaser.Math.Between(8, 12), 0x5a0c18, 0.85);
     this.decals.add(pool);
     this.tweens.add({ targets: pool, scaleX: 1.4, scaleY: 1.3, duration: 3000 });
-    const corpse = this.add.image(x, y, e.texture.key, this.deadFrame(e.texture.key)).setOrigin(0.5, ORIGIN_Y)
-      .setFlipX(e.flipX).setTint(0x9a8080);
-    this.decals.add(corpse);
+    const dieKey = `${e.texture.key}_die`;
+    if (this.anims.exists(dieKey)) {
+      // у новых врагов есть анимация смерти (Пустой рассыпается в пепел), остаётся кучка праха
+      const dying = this.add.sprite(x, y, e.texture.key, 0).setOrigin(0.5, originY(e.texture.key)).setFlipX(e.flipX).setDepth(y);
+      dying.play({ key: dieKey, frameRate: 10 });
+      dying.once('animationcomplete', () => { dying.setTint(0x9a8080); dying.setFrame(this.deadFrame(e.texture.key)); this.decals.add(dying); dying.setDepth(0); });
+    } else {
+      const corpse = this.add.image(x, y, e.texture.key, this.deadFrame(e.texture.key)).setOrigin(0.5, originY(e.texture.key))
+        .setFlipX(e.flipX).setTint(0x9a8080);
+      this.decals.add(corpse);
+    }
 
     this.gainXp(e.T.xp);
     e.destroy();
@@ -562,7 +575,8 @@ export class FieldScene extends Phaser.Scene {
             c.nextHit = time + c.cool;
             c.setFlipX(target.x < c.x);
             const w = HEROES[c.cid].weapon;
-            const len = this.oneShot(c, 'attack', { frameRate: Math.max(12, 5 / (w.cooldown * 1.2 / 1000)) });
+            const nA = this.anims.get(`${c.texture.key}_attack`)?.frames.length || 5;
+            const len = this.oneShot(c, 'attack', { frameRate: Math.max(12, nA / (w.cooldown * 1.2 / 1000)) });
             this.time.delayedCall(len * 0.4, () => {
               if (c.down || !target.active) return;
               const ang = Phaser.Math.Angle.Between(c.x, c.y, target.x, target.y);
