@@ -17,6 +17,19 @@ export class CityScene extends FieldScene {
     return { x: 70, y: L.cross[0] };
   }
 
+  mapGround() { return 'city_ground'; }
+  mapMarkers() {
+    const L = this.L, c = L.castle, [wx, wy] = L.well;
+    const m = [
+      { id: 'toForest', x: 10, y: L.cross[0], label: '← Лес Хмарь', color: '#a8e0a0' },
+      { id: 'plaza', x: L.plaza[0], y: L.plaza[1], label: 'Базар (площадь)', color: '#ffe0a0', dy: -12 },
+      { id: 'well', x: wx, y: wy, label: 'Колодец (отдых)', color: '#9ad0ff' },
+      { id: 'toFortress', x: c.x, y: c.y, label: 'Замок Регента', color: '#d0a0ff' },
+    ];
+    if (this.marishka) m.push({ id: 'marishka', x: this.marishka.x, y: this.marishka.y, label: 'Маришка', color: '#d870a0' });
+    return m;
+  }
+
   respawnPoint() { const [x, y] = this.L.well; return { x: x + 40, y: y + 40 }; }
 
   onRespawn() {

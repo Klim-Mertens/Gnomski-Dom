@@ -7,6 +7,7 @@ import { IntroScene } from './scenes/Intro.js';
 import { TitleScene } from './scenes/Title.js';
 import { ForestScene } from './scenes/Forest.js';
 import { HudScene } from './scenes/Hud.js';
+import { MapScene } from './scenes/Map.js';
 import { BottlesScene } from './scenes/Bottles.js';
 import { CityScene } from './scenes/City.js';
 import { FortressScene } from './scenes/Fortress.js';
@@ -30,7 +31,7 @@ const game = new Phaser.Game({
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   physics: { default: 'arcade', arcade: { debug: false } },
   input: { gamepad: true },
-  scene: [BootScene, IntroScene, TitleScene, ChapterScene, ForestScene, CityScene, FortressScene, HudScene, BottlesScene],
+  scene: [BootScene, IntroScene, TitleScene, ChapterScene, ForestScene, CityScene, FortressScene, HudScene, BottlesScene, MapScene],
 });
 
 // Для отладки из консоли браузера: window.game.scene.getScene('Forest')

@@ -6,6 +6,7 @@ import { txt, Dialogue } from '../systems/ui.js';
 import { save } from '../systems/save.js';
 import { audio } from '../systems/audio.js';
 import { originY, frameOf } from '../data/spriteFrames.js';
+import { guide } from '../data/quests.js';
 
 // Общая основа для локаций с героем: движение, бой, спутники, враги, уровни, смерть,
 // предметы для взаимодействия (E) и выходы в другие локации.
@@ -41,6 +42,33 @@ export class FieldScene extends Phaser.Scene {
   onEnter() {}                    // первая реплика
   onRespawn() {}                  // после смерти
   onSwing() {}                    // удар героя (для NPC, которых можно ударить)
+  mapMarkers() { return []; }     // метки для карты: { id, x, y, label, color }
+  mapGround() { return null; }    // картинка земли для карты
+
+  // Куда сейчас идти по плану: точка в мире (или null) и текст задания
+  questGuide() {
+    const g = guide(this.scene.key, this.saveData.flags);
+    let pt = null;
+    if (g.markerId === 'enemies') {
+      let best = Infinity;
+      this.enemies?.getChildren().forEach((e) => {
+        const d = Phaser.Math.Distance.Between(e.x, e.y, this.player.x, this.player.y);
+        if (d < best) { best = d; pt = { x: e.x, y: e.y - 30 }; }
+      });
+    } else if (g.markerId) {
+      const m = this.mapMarkers().find((k) => k.id === g.markerId);
+      if (m) pt = { x: m.x, y: m.y };
+    }
+    return { ...g, pt };
+  }
+
+  openMap() {
+    if (this.dead || this.levelUpOpen || this.dialogue.active || this.leaving) return;
+    this.player.setVelocity(0);
+    this.scene.pause();
+    this.scene.pause('Hud');
+    this.scene.launch('Map', { field: this.scene.key });
+  }
 
   create() {
     this.heroId = this.saveData.hero;
@@ -241,6 +269,10 @@ export class FieldScene extends Phaser.Scene {
       this.tryDodge();
     });
     this.input.keyboard.on('keydown-J', () => this.tryAttack(false));
+    // Карта и план действий: Tab или Q
+    this.input.keyboard.addCapture('TAB');
+    this.input.keyboard.on('keydown-TAB', () => this.openMap());
+    this.input.keyboard.on('keydown-Q', () => this.openMap());
     this.input.keyboard.on('keydown-R', () => this.tryRage());
     this.input.keyboard.on('keydown-E', () => {
       if (this.dialogue.active) return this.dialogue.next();

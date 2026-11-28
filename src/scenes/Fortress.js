@@ -22,6 +22,24 @@ export class FortressScene extends FieldScene {
 
   calmMusic() { return 'm_fortress'; }
 
+  mapGround() { return 'fortress_floor'; }
+  mapMarkers() {
+    const L = this.L;
+    return [
+      { id: 'door', x: L.door[0], y: L.door[1], label: 'Дверь донжона', color: '#d0a0ff' },
+      { id: 'toCity', x: L.exit[0], y: L.exit[1], label: '↓ Остенград', color: '#e0b040' },
+    ];
+  }
+
+  checkRota() {
+    // Вся Рота перебита — задание выполнено
+    const f = this.saveData.flags;
+    if (!f.rotaDone && this.enemies.countActive(true) === 0) {
+      f.rotaDone = true; save(this.saveData);
+      this.floatText(this.player.x, this.player.y - 80, 'Рота перебита. Теперь — дверь.', '#e0b040', 10);
+    }
+  }
+
   onEnter() {
     if (this.entry === 'city' && !this.saveData.flags.fortressIntro) {
       this.saveData.flags.fortressIntro = true;
@@ -101,7 +119,8 @@ export class FortressScene extends FieldScene {
     this.addInteractable(dx, dy, 40, '[E] дверь', '#d0a0ff', () => {
       this.sfx('s_door');
       this.cameras.main.shake(120, 0.004);
-      this.dialogue.show(FORTRESS_DOOR.name, FORTRESS_DOOR.locked);
+      if (this.saveData.flags.rotaDone && !this.saveData.flags.doorKnocked) { this.saveData.flags.doorKnocked = true; save(this.saveData); }
+      this.dialogue.show(FORTRESS_DOOR.name, this.saveData.flags.rotaDone ? FORTRESS_DOOR.after : FORTRESS_DOOR.locked);
     }, -50);
 
     // Мост на юг — назад в город
@@ -130,5 +149,6 @@ export class FortressScene extends FieldScene {
     this.fogA.tilePositionY = cam.scrollY * 0.9;
     this.fogB.tilePositionX = cam.scrollX * 1.2 - time * 0.012;
     this.fogB.tilePositionY = cam.scrollY * 1.2;
+    this.checkRota();
   }
 }
