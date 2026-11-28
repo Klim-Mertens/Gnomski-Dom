@@ -178,7 +178,7 @@ export class CityScene extends FieldScene {
   buildAtmosphere() {
     const W = this.scale.width, H = this.scale.height;
     // Ночь: всё под лунным светом становится холоднее и темнее, огни — поверх
-    this.add.rectangle(0, 0, W, H, 0xd4d8f2).setOrigin(0).setScrollFactor(0).setDepth(5900).setBlendMode('MULTIPLY');
+    this.add.rectangle(0, 0, W, H, 0xe2e4f6).setOrigin(0).setScrollFactor(0).setDepth(5900).setBlendMode('MULTIPLY');
     this.mist = this.add.tileSprite(0, 0, W, H, 'fog1').setOrigin(0).setScrollFactor(0).setDepth(6200).setTint(0x9098c8).setAlpha(0.35);
     this.crowd = this.sound.add('s_crowd', { loop: true, volume: 0 });
     this.crowd.play();

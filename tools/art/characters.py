@@ -12,8 +12,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 from common import ramp, hexc, OUT, BAYER4
 
-S = 80          # размер кадра в игре
-K = 1.4         # масштаб: позы описаны для фигуры ~30 px, рисуем крупнее и детальнее
+S = 96          # размер кадра в игре (стиль B: крупнее и детальнее)
+K = 1.5         # масштаб: позы описаны для фигуры ~30 px, рисуем крупнее и детальнее
 CX = 31         # центр позы по X (в координатах позы)
 GROUND = 59     # где стоят ступни (в координатах позы)
 OX, OY = S / 2, S - 5   # куда попадает (CX, GROUND) в кадре
@@ -133,8 +133,29 @@ class Canvas:
                 v += ((ys % 4) == 0) * -0.4                  # стыки пластин
             if mat == "fur" or mat == "fur_light":
                 v += (BAYER4[ys % 4, xs % 4] - 0.5) * 0.9
+            # объём всей детали: светлее сверху-слева, темнее снизу-справа (координаты внутри детали,
+            # поэтому фактура «едет» вместе с деталью и не мерцает между кадрами)
+            yy, xx = np.where(m)
+            y0, x0 = yy.min(), xx.min()
+            hh, ww = max(1, yy.max() - y0), max(1, xx.max() - x0)
+            ly, lx = ys - y0, xs - x0
+            v += 0.9 * (0.5 - (ly / hh * 0.6 + lx / ww * 0.4))
+            hsh = ((lx * 73856093) ^ (ly * 19349663) ^ (i * 83492791)) % 97 / 97.0
+            if mat in ("steel", "steel_dark"):                 # потёртая сталь: блёстки и выбоины
+                v += (hsh > 0.86) * 1.3 - (hsh < 0.10) * 1.0
+            elif mat in ("leather", "wood", "cloth_rag", "cloth_grey", "apron") or mat.startswith("cloak"):
+                v += (hsh > 0.8) * 0.6 - (hsh < 0.15) * 0.6
             idx = np.clip(np.round(v), 0, 4).astype(int)
-            col = rmp[idx]
+            col = rmp[idx].copy()
+            col[(v < -0.3)] = rmp[0] * 0.5 + OUTLINE * 0.5      # глубокая тень
+            # стиль B: блик на стали и клинке — самый светлый пиксель сверху-слева
+            if mat in ("steel", "steel_dark", "blade", "gold"):
+                spec = (up != i) & (left != i)
+                col[spec] = rmp[4] * 0.55 + 255 * 0.45
+            # внутренний контур: деталь, лежащая ПОЗАДИ, обводится тёмным там,
+            # где её перекрывает деталь спереди (рука на фоне торса и т.п.)
+            behind = ((up > i) | (left > i) | (down > i) | (right > i))
+            col[behind] = rmp[0] * 0.35 + OUTLINE * 0.65
             out[m, :3] = col[m]
             out[m, 3] = 255
         # Контур снаружи силуэта
@@ -160,7 +181,34 @@ def pose(**kw):
     return p
 
 
-def walk_cycle(n=6):
+def lerp_pose(a, b, t, smear=None):
+    """Промежуточная поза между a и b (t=0..1) — для плавной анимации."""
+    p = {}
+    for k, va in a.items():
+        vb = b[k]
+        if isinstance(va, tuple) and va and not isinstance(va[0], tuple) and k != "smear":
+            p[k] = tuple(x + (y - x) * t for x, y in zip(va, vb))
+        elif isinstance(va, (int, float)) and not isinstance(va, bool):
+            p[k] = va + (vb - va) * t
+        else:
+            p[k] = va if t < 0.5 else vb
+    p["smear"] = smear
+    return p
+
+
+def smooth(keys, extra):
+    """keys — ключевые позы; extra — {индекс: (сколько вставок, шлейф)} между keys[i] и keys[i+1]."""
+    out = []
+    for i, k in enumerate(keys):
+        out.append(k)
+        if i in extra and i + 1 < len(keys):
+            n, sm = extra[i]
+            for j in range(1, n + 1):
+                out.append(lerp_pose(k, keys[i + 1], j / (n + 1), sm))
+    return out
+
+
+def walk_cycle(n=8):
     frames = []
     for i in range(n):
         t = i / n * 2 * math.pi
@@ -173,13 +221,19 @@ def walk_cycle(n=6):
     return frames
 
 
-def idle_cycle(n=4):
+def idle_cycle(n=6):
     return [pose(hip=(0, round(math.sin(i / n * 2 * math.pi) * 0.6 + 0.4)),
                  hand_f=(6, -10 + round(math.sin(i / n * 2 * math.pi) * 0.6)),
                  cloak=math.sin(i / n * 2 * math.pi) * 0.05) for i in range(n)]
 
 
 def attack_frames(style):
+    k = _attack_keys(style)
+    rest = pose(hand_f=(6, -10), lean=0.02)
+    return smooth(k + [rest], {1: (1, k[2]['smear']), 3: (1, None), 4: (1, None)})
+
+
+def _attack_keys(style):
     """Замах -> удар (со шлейфом) -> доводка -> возврат."""
     if style == "heavy":     # двуручник Вальдера: из-за спины широкой дугой
         return [
@@ -208,10 +262,16 @@ def attack_frames(style):
 
 
 def dodge_frames():
-    return [pose(crouch=4, lean=0.5, foot_f=(5, 0), foot_b=(-4, 0), hand_f=(6, -6), hand_b=(0, -6), cloak=0.5),
+    k = [pose(crouch=4, lean=0.5, foot_f=(5, 0), foot_b=(-4, 0), hand_f=(6, -6), hand_b=(0, -6), cloak=0.5),
             pose(crouch=8, lean=0.9, foot_f=(4, -2), foot_b=(-3, -1), hand_f=(5, -3), hand_b=(1, -3), cloak=0.7),
             pose(crouch=8, lean=1.1, foot_f=(2, -3), foot_b=(-2, -2), hand_f=(4, -2), hand_b=(0, -2), cloak=0.8),
             pose(crouch=3, lean=0.4, foot_f=(5, 0), foot_b=(-5, 0), hand_f=(7, -7), hand_b=(-1, -7), cloak=0.3)]
+    return smooth(k, {0: (1, None), 2: (1, None)})
+
+
+def hurt_frames():
+    rest, h = pose(), hurt_frame()
+    return [lerp_pose(rest, h, 0.6), h, lerp_pose(h, rest, 0.4)]
 
 
 def hurt_frame():
@@ -407,7 +467,7 @@ def frames_for(name):
     style = {"greatsword": "heavy", "sword_shield": "sword", "daggers": "dagger"}[spec["weapon"]]
     anims = {
         "idle": idle_cycle(), "walk": walk_cycle(), "attack": attack_frames(style),
-        "dodge": dodge_frames(), "hurt": [hurt_frame()],
+        "dodge": dodge_frames(), "hurt": hurt_frames(),
     }
     return spec, anims
 
@@ -421,8 +481,8 @@ def sheet(name, spec, anims, draw):
             draw(c, spec, p)
             frames.append(c.render())
     # Кадр смерти: последний кадр «боли», повёрнутый на бок
-    dead = np.rot90(frames[order["hurt"][0]], 1).copy()
-    dead = np.roll(dead, 22, axis=0)
+    dead = np.rot90(frames[order["hurt"][0] + (1 if order["hurt"][1] > order["hurt"][0] else 0)], 1).copy()
+    dead = np.roll(dead, round(22 * S / 80), axis=0)
     order["dead"] = [len(frames), len(frames)]
     frames.append(dead)
     cols = 8
@@ -456,8 +516,9 @@ SOLDIER = dict(armor="steel_dark", under="cloth_grey", legs="cloth_grey", boots=
 
 def npc_anims():
     walk = walk_cycle()
-    return {"idle": idle_cycle(), "walk": walk, "attack": [pose(hand_f=(6, -14), lean=0.15), pose(hand_f=(8, -18), lean=0.2)],
-            "dodge": idle_cycle()[:1], "hurt": [hurt_frame()]}
+    atk = smooth([pose(hand_f=(6, -10)), pose(hand_f=(6, -14), lean=0.15), pose(hand_f=(8, -18), lean=0.2), pose(hand_f=(6, -10))],
+                 {0: (1, None), 1: (1, None), 2: (1, None)})
+    return {"idle": idle_cycle(), "walk": walk, "attack": atk, "dodge": idle_cycle()[:1], "hurt": hurt_frames()}
 
 
 def draw_hollow(c, spec, p):
@@ -581,11 +642,11 @@ def wolf_sheet():
     def add(name, fr):
         order[name] = [len(frames), len(frames) + len(fr) - 1]; frames.extend(fr)
     add("idle", [wolf_frame(0, "idle"), wolf_frame(0.3, "idle")])
-    add("walk", [wolf_frame(i / 6 * 2 * math.pi) for i in range(6)])
+    add("walk", [wolf_frame(i / 8 * 2 * math.pi) for i in range(8)])
     add("attack", [wolf_frame(0, "crouch"), wolf_frame(0, "crouch"), wolf_frame(0, "lunge"), wolf_frame(0, "lunge")])
     add("hurt", [wolf_frame(0, "crouch")])
     dead = np.flipud(wolf_frame(0, "idle")).copy()
-    dead = np.roll(dead, 30, axis=0)
+    dead = np.roll(dead, round(30 * S / 80), axis=0)
     add("dead", [dead])
     cols = 8
     rows = math.ceil(len(frames) / cols)
@@ -598,13 +659,14 @@ def wolf_sheet():
 
 
 def build():
-    meta = {}
-    for name in HERO:
+    # Вальдер и Пустой в стиле B сделаны скелетным ригом (hero_anim.py, hollow_anim.py) — их не трогаем
+    path = os.path.join(OUT, "anims.json")
+    meta = json.load(open(path)) if os.path.exists(path) else {}
+    for name in ("edrik", "yarka"):
         spec, anims = frames_for(name)
         meta[name] = sheet(name, spec, anims, draw_humanoid)
-    meta["hollow"] = sheet("hollow", HOLLOW, hollow_anims(), draw_hollow)
     meta["hermit"] = sheet("hermit", HERMIT, {"idle": idle_cycle(), "walk": idle_cycle()[:1], "attack": idle_cycle()[:1],
-                                              "dodge": idle_cycle()[:1], "hurt": [hurt_frame()]}, draw_humanoid_simple)
+                                              "dodge": idle_cycle()[:1], "hurt": hurt_frames()}, draw_humanoid_simple)
     meta["wolf"] = wolf_sheet()
     for name, spec in (("merchant", MERCHANT), ("marishka", MARISHKA), ("crazy", CRAZY), ("guard", GUARD)):
         meta[name] = sheet(name, spec, npc_anims(), draw_humanoid_simple)
