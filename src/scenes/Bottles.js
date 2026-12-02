@@ -8,7 +8,11 @@ import { originY } from '../data/spriteFrames.js';
 // Шестая бутылка ВСЕГДА трескается в руке и обливает героя вонючей жижей.
 const TOTAL = 10;
 const STINKY_BOTTLE = 6;
-const IDEAL_POWER = 0.72;
+const HAND = { x: 88, y: 200 };   // откуда летит бутылка
+const GRAVITY = 380;              // px/с²
+const WIND_ACC = 45;              // снос ветром, px/с² при силе 1
+const MAX_SPEED = 470;            // самый сильный бросок
+const MAX_PULL = 90;              // насколько тянуть мышь для максимальной силы
 
 const TARGETS = [
   { name: 'ствол', type: 'trunk' },
@@ -105,8 +109,13 @@ export class BottlesScene extends Phaser.Scene {
       alpha: { start: 0.6, end: 0 }, tint: WORLD.stink, frequency: 60, emitting: false,
     }).setDepth(31);
 
-    this.input.keyboard.on('keydown-SPACE', () => this.press());
-    this.input.on('pointerdown', () => this.press());
+    this.kbAngle = 0.75;
+    this.keys = this.input.keyboard.addKeys({ up: 'UP', down: 'DOWN', w: 'W', s: 'S' });
+    this.input.keyboard.on('keydown-SPACE', (e) => { if (!e.repeat) this.spaceDown(); });
+    this.input.keyboard.on('keyup-SPACE', () => this.spaceUp());
+    this.input.on('pointerdown', (p) => this.pointerDown(p));
+    this.input.on('pointermove', (p) => this.pointerMove(p));
+    this.input.on('pointerup', () => this.pointerUp());
     this.showRules();
   }
 
@@ -115,15 +124,15 @@ export class BottlesScene extends Phaser.Scene {
     const W = this.scale.width;
     this.state = 'rules';
     const o = [];
-    o.push(this.add.rectangle(W / 2, 132, 380, 186, 0x07040c, 0.9).setStrokeStyle(1, 0xe0b040).setDepth(60));
+    o.push(this.add.rectangle(W / 2, 132, 390, 186, 0x07040c, 0.9).setStrokeStyle(1, 0xe0b040).setDepth(60));
     o.push(txt(this, W / 2, 52, 'БУТЫЛКИ В СОСНУ', 12, '#e0b040', { origin: 0.5, bold: true }).setDepth(61));
-    o.push(txt(this, W / 2, 68, 'Отшельник ставит 10 пустых бутылок. Кидай их в сосну справа.\nЦель каждого броска подсвечена золотым кругом: ствол, дупло или белка.',
-      8, '#e8dccc', { origin: [0.5, 0], align: 'center', wrap: 360 }).setDepth(61));
-    o.push(txt(this, W / 2 - 170, 104, '1. ПРИЦЕЛ', 9, '#6ff0e0', { bold: true }).setDepth(61));
-    o.push(txt(this, W / 2 - 170, 116, 'Белый крестик гуляет вокруг цели. Нажми Пробел или кликни,\nкогда он внутри золотого круга.', 8, '#c8bcd0', { wrap: 340 }).setDepth(61));
-    o.push(txt(this, W / 2 - 170, 144, '2. СИЛА', 9, '#6ff0e0', { bold: true }).setDepth(61));
-    o.push(txt(this, W / 2 - 170, 156, 'Слева бегает шкала силы. Жми, когда красная черта в золотой зоне.\nСлабо — бутылка упадёт ниже, сильно — улетит выше. Призрачная\nбутылка показывает, куда она прилетит. Ветер сносит вбок.', 8, '#c8bcd0', { wrap: 340 }).setDepth(61));
-    o.push(txt(this, W / 2, 214, 'Пробел или клик — начать', 9, '#ffe08a', { origin: 0.5, bold: true }).setDepth(61));
+    o.push(txt(this, W / 2, 68, 'Отшельник выставил 10 пустых бутылок. Кидай их в сосну справа.\nЦель броска подсвечена золотым кругом: ствол, дупло или белка на ветке.',
+      8, '#e8dccc', { origin: [0.5, 0], align: 'center', wrap: 370 }).setDepth(61));
+    o.push(txt(this, W / 2 - 176, 104, 'МЫШЬЮ — КАК РОГАТКА', 9, '#6ff0e0', { bold: true }).setDepth(61));
+    o.push(txt(this, W / 2 - 176, 116, 'Зажми левую кнопку и тяни мышь назад, влево-вниз: дальше — сильнее.\nПунктир показывает начало полёта. Отпустил — бросок.', 8, '#c8bcd0', { wrap: 352 }).setDepth(61));
+    o.push(txt(this, W / 2 - 176, 150, 'КЛАВИАТУРОЙ', 9, '#6ff0e0', { bold: true }).setDepth(61));
+    o.push(txt(this, W / 2 - 176, 162, 'W/S или ↑/↓ — угол. Держи Пробел — копится сила, отпусти — бросок.\nБутылку сносит ветер (вверху справа). Попала в цель — засчитано.', 8, '#c8bcd0', { wrap: 352 }).setDepth(61));
+    o.push(txt(this, W / 2, 214, 'Клик или Пробел — начать', 9, '#ffe08a', { origin: 0.5, bold: true }).setDepth(61));
     this.rules = o;
   }
 
@@ -141,13 +150,13 @@ export class BottlesScene extends Phaser.Scene {
 
     // Бутылка в руке
     this.inHand?.destroy();
-    this.inHand = this.add.image(88, 200, 'bottle').setScale(1.4).setDepth(20);
+    this.inHand = this.add.image(HAND.x, HAND.y, 'bottle').setScale(1.4).setDepth(20);
 
     if (this.n === STINKY_BOTTLE) return this.stinkyBottle();
     this.state = 'aim';
-    this.step.setText('Шаг 1 из 2 — ПРИЦЕЛ: жми, когда крестик в золотом круге');
-    this.hint.setText('Пробел / клик');
-    this.aimT = 0;
+    this.drag = null; this.kbPower = 0; this.kbCharging = false;
+    this.step.setText('Тяни мышь назад и отпусти — или держи и отпусти Пробел');
+    this.hint.setText('');
   }
 
   // Шестая бутылка: сюрприз
@@ -182,49 +191,75 @@ export class BottlesScene extends Phaser.Scene {
     });
   }
 
-  press() {
-    if (this.state === 'rules') {
-      this.rules.forEach((x) => x.destroy());
-      this.sfx('s_click');
-      this.nextBottle();
-      return;
-    }
-    if (this.state === 'stinkwait') {
-      this.sfx('s_click');
-      this.big.setColor('#f0f4ff');
-      this.nextBottle();
-      return;
-    }
-    if (this.state === 'aim') {
-      this.lock = { ...this.aim };
-      this.sfx('s_click');
-      this.state = 'power';
-      this.powerT = 0;
-      this.step.setText('Шаг 2 из 2 — СИЛА: жми, когда черта в золотой зоне');
-      this.hint.setText('Пробел / клик — бросить');
-    } else if (this.state === 'power') {
-      this.throwBottle(this.power);
-    }
+  // ---------- УПРАВЛЕНИЕ ----------
+  pointerDown(p) {
+    if (this.state === 'rules') return this.closeRules();
+    if (this.state === 'stinkwait') return this.afterStink();
+    if (this.state !== 'aim') return;
+    this.drag = { x: p.x, y: p.y, cx: p.x, cy: p.y };
+  }
+
+  pointerMove(p) { if (this.drag) { this.drag.cx = p.x; this.drag.cy = p.y; } }
+
+  pointerUp() {
+    if (this.state !== 'aim' || !this.drag) return;
+    const v = this.dragVelocity();
+    this.drag = null;
+    if (!v) return;
+    this.throwBottle(v.vx, v.vy);
+  }
+
+  spaceDown() {
+    if (this.state === 'rules') return this.closeRules();
+    if (this.state === 'stinkwait') return this.afterStink();
+    if (this.state === 'aim' && !this.kbCharging) { this.kbCharging = true; this.kbPower = 0; }
+  }
+
+  spaceUp() {
+    if (this.state !== 'aim' || !this.kbCharging) return;
+    this.kbCharging = false;
+    const sp = 120 + this.kbPower * (MAX_SPEED - 120);
+    this.throwBottle(Math.cos(this.kbAngle) * sp, -Math.sin(this.kbAngle) * sp);
+  }
+
+  closeRules() {
+    this.rules.forEach((x) => x.destroy());
+    this.sfx('s_click');
+    this.nextBottle();
+  }
+
+  afterStink() {
+    this.sfx('s_click');
+    this.big.setColor('#f0f4ff');
+    this.nextBottle();
+  }
+
+  // Рогатка: тянешь назад — бросок вперёд. Скорость растёт с длиной «натяжки».
+  dragVelocity() {
+    const d = this.drag;
+    const dx = d.x - d.cx, dy = d.y - d.cy;
+    const len = Math.hypot(dx, dy);
+    if (len < 6) return null;
+    const k = Math.min(len, MAX_PULL) / MAX_PULL;
+    const sp = 90 + k * (MAX_SPEED - 90);
+    return { vx: (dx / len) * sp, vy: (dy / len) * sp, k };
   }
 
   targetPoint(time) {
     const t = this.target.type;
     if (t === 'trunk') return { x: this.treeX, y: 150, r: 11 };
-    if (t === 'hollow') return { x: this.treeX + 1, y: 110, r: 7 };
+    if (t === 'hollow') return { x: this.treeX + 1, y: 110, r: 8 };
     // белка бегает по ветке
     const x = this.treeX + 28 + Math.sin(time / 380) * 16;
     this.squirrel.x = x; this.squirrelTail.x = x - 5;
-    return { x, y: 64, r: 6 };
-  }
-
-  landingFor(lock, power) {
-    return { x: lock.x + this.wind * 14, y: lock.y + (IDEAL_POWER - power) * 110 };
+    return { x, y: 64, r: 7 };
   }
 
   update(time, delta) {
+    const dt = delta / 1000;
     this.cross.clear(); this.powerG.clear(); this.mark.clear();
     if (this.target) this.tp = this.targetPoint(time);
-    if (this.tp && (this.state === 'aim' || this.state === 'power')) {
+    if (this.tp && (this.state === 'aim' || this.state === 'flying')) {
       // золотой круг вокруг цели и стрелка над ней
       const pulse = 1 + Math.sin(time / 160) * 0.15;
       this.mark.lineStyle(2, 0xe0b040, 0.9).strokeCircle(this.tp.x, this.tp.y, (this.tp.r + 3) * pulse);
@@ -232,87 +267,105 @@ export class BottlesScene extends Phaser.Scene {
       this.mark.fillStyle(0xe0b040, 1).fillTriangle(this.tp.x - 5, ay - 6, this.tp.x + 5, ay - 6, this.tp.x, ay);
     }
     if (this.state === 'aim') {
-      // Прицел гуляет по фигуре Лиссажу вокруг цели — ловим момент
-      this.aimT += delta / 1000;
-      const sp = 1.6 + this.n * 0.12;
-      this.aim = { x: this.tp.x + Math.sin(this.aimT * sp * 1.3) * 46, y: this.tp.y + Math.sin(this.aimT * sp * 1.9 + 1) * 34 };
-      this.drawCross(this.aim, 0xf0f4ff);
-    } else if (this.state === 'power') {
-      this.drawCross(this.lock, 0x6ff0e0);
-      this.powerT += delta / 1000;
-      this.power = (Math.sin(this.powerT * (3.2 + this.n * 0.15) - Math.PI / 2) + 1) / 2;
-      const x = 30, y = 120, h = 80;
-      this.powerG.fillStyle(0x07040c).fillRect(x - 2, y - 2, 12, h + 4);
-      this.powerG.fillStyle(0x2a1a44).fillRect(x, y, 8, h);
-      this.powerG.fillStyle(0xe0b040, 0.8).fillRect(x, y + h * (1 - IDEAL_POWER - 0.07), 8, h * 0.14);
-      this.powerG.fillStyle(0xd8283a).fillRect(x - 3, y + h * (1 - this.power) - 1, 14, 3);
-      // призрак бутылки: куда она прилетит с текущей силой
-      const g = this.landingFor(this.lock, this.power);
-      this.powerG.lineStyle(1, 0xf0f4ff, 0.6).strokeCircle(g.x, g.y, 4);
-      this.powerG.fillStyle(0xf0f4ff, 0.35).fillCircle(g.x, g.y, 3);
-      this.powerG.lineStyle(1, 0xf0f4ff, 0.25).lineBetween(this.lock.x, this.lock.y, g.x, g.y);
+      // клавиатура: угол и накопление силы
+      const k = this.keys;
+      if (k.up.isDown || k.w.isDown) this.kbAngle = Math.min(1.35, this.kbAngle + 1.2 * dt);
+      if (k.down.isDown || k.s.isDown) this.kbAngle = Math.max(0.1, this.kbAngle - 1.2 * dt);
+      if (this.kbCharging) this.kbPower = Math.min(1, this.kbPower + dt / 1.1);
+      let v = null, k01 = 0;
+      if (this.drag) { v = this.dragVelocity(); k01 = v?.k || 0; }
+      else {
+        const sp = 120 + this.kbPower * (MAX_SPEED - 120);
+        v = { vx: Math.cos(this.kbAngle) * sp, vy: -Math.sin(this.kbAngle) * sp };
+        k01 = this.kbPower;
+      }
+      if (v) this.drawPreview(v, this.drag ? 0.42 : 0.3);
+      // резинка рогатки и шкала силы у героя
+      if (this.drag) this.cross.lineStyle(1, 0xc8bcd0, 0.7).lineBetween(this.drag.x, this.drag.y, this.drag.cx, this.drag.cy);
+      const x = HAND.x - 30, y = HAND.y - 70, h = 50;
+      this.powerG.fillStyle(0x07040c).fillRect(x - 2, y - 2, 8, h + 4);
+      this.powerG.fillStyle(0x2a1a44).fillRect(x, y, 4, h);
+      this.powerG.fillStyle(k01 > 0.85 ? 0xff6030 : 0xe0b040).fillRect(x, y + h * (1 - k01), 4, h * k01);
+    }
+    if (this.state === 'flying') this.stepBottle(dt);
+  }
+
+  // Пунктир начала траектории (дальше — угадывай сам)
+  drawPreview(v, secs) {
+    let x = HAND.x, y = HAND.y, vx = v.vx, vy = v.vy;
+    const st = 1 / 60;
+    for (let i = 0; i * st < secs; i++) {
+      vx += this.wind * WIND_ACC * st; vy += GRAVITY * st;
+      x += vx * st; y += vy * st;
+      if (i % 3 === 0) { const a = 1 - 0.6 * (i * st) / secs; this.cross.fillStyle(0x0e0c12, a).fillRect(Math.round(x) - 1, Math.round(y) - 1, 4, 4); this.cross.fillStyle(0xffe08a, a).fillRect(Math.round(x), Math.round(y), 2, 2); }
     }
   }
 
-  drawCross(p, color) {
-    this.cross.lineStyle(1, color, 1);
-    this.cross.strokeCircle(p.x, p.y, 6);
-    this.cross.lineBetween(p.x - 10, p.y, p.x - 3, p.y); this.cross.lineBetween(p.x + 3, p.y, p.x + 10, p.y);
-    this.cross.lineBetween(p.x, p.y - 10, p.x, p.y - 3); this.cross.lineBetween(p.x, p.y + 3, p.x, p.y + 10);
-  }
-
-  throwBottle(power) {
+  throwBottle(vx, vy) {
     this.state = 'flying';
     this.hint.setText(''); this.step.setText('');
-    // Ошибка силы: недобросил — ниже, перебросил — выше. Плюс снос ветром.
-    const land = this.landingFor(this.lock, power);
-    this.lastPower = power;
-    const b = this.inHand; this.inHand = null;
-    const start = { x: b.x, y: b.y };
-    const peak = Math.min(start.y, land.y) - 70;
-    const tween = { t: 0 };
-    this.tweens.add({
-      targets: tween, t: 1, duration: 650, ease: 'Linear',
-      onUpdate: () => {
-        const t = tween.t;
-        b.x = Phaser.Math.Linear(start.x, land.x, t);
-        b.y = (1 - t) * (1 - t) * start.y + 2 * (1 - t) * t * peak + t * t * land.y; // квадратичная кривая
-        b.angle += 18;
-      },
-      onComplete: () => this.resolve(b, land),
-    });
+    this.fly = { b: this.inHand, vx, vy, crossY: null };
+    this.inHand = null;
     this.hero.play({ key: `${this.heroId}_attack`, frameRate: 16 });
     this.hero.once('animationcomplete', () => this.hero.play(`${this.heroId}_idle`));
     this.sfx('s_throw');
   }
 
-  resolve(b, land) {
-    const tp = this.tp;
-    const d = Phaser.Math.Distance.Between(land.x, land.y, tp.x, tp.y);
-    const onTrunk = Math.abs(land.x - this.treeX) < 11 && land.y > 40 && land.y < 205;
-    const hit = d <= tp.r + 3;
-    if (hit) {
+  // Полёт с настоящей физикой: гравитация + ветер, проверка столкновений по пути
+  stepBottle(dt) {
+    const f = this.fly, b = f.b;
+    const sub = 4;
+    for (let i = 0; i < sub; i++) {
+      const st = dt / sub;
+      f.vx += this.wind * WIND_ACC * st; f.vy += GRAVITY * st;
+      const px = b.x;
+      b.x += f.vx * st; b.y += f.vy * st;
+      b.angle += 14 * (st * 60);
+      if (f.crossY === null && px < this.treeX && b.x >= this.treeX) f.crossY = b.y;
+      const r = this.collide(b.x, b.y);
+      if (r) return this.resolve(b, r);
+    }
+  }
+
+  collide(x, y) {
+    const T = this.treeX, t = this.target.type;
+    if (t === 'squirrel' && Phaser.Math.Distance.Between(x, y, this.tp.x, this.tp.y) < this.tp.r + 2) return 'hit';
+    if (Phaser.Math.Distance.Between(x, y, T + 1, 110) < 9) return t === 'hollow' ? 'hit' : 'tree';
+    if (x > T - 11 && x < T + 11 && y > 30 && y < 208) return t === 'trunk' ? 'hit' : 'tree';
+    if (x > T + 10 && x < T + 58 && y > 68 && y < 76) return 'tree';      // ветка
+    if (y > 236) return 'ground';
+    if (x > this.scale.width + 10 || x < -10 || y < -80) return 'away';
+    return null;
+  }
+
+  resolve(b, r) {
+    this.state = 'result';
+    const x = b.x, y = b.y;
+    if (r === 'hit') {
       this.hits++;
       b.destroy();
-      this.glass.explode(22, land.x, land.y);
+      this.glass.explode(22, x, y);
       this.sfx('s_glass');
       this.cameras.main.shake(100, 0.004);
       this.big.setText(this.target.type === 'squirrel' ? 'БЕЛКА В АУТЕ!' : 'ПОПАЛ!');
-    } else if (onTrunk) {
+      if (this.target.type === 'squirrel') this.tweens.add({ targets: [this.squirrel, this.squirrelTail], y: '+=150', angle: 360, duration: 700, ease: 'Quad.in' });
+    } else if (r === 'tree') {
       b.destroy();
-      this.glass.explode(12, land.x, land.y);
+      this.glass.explode(12, x, y);
       this.sfx('s_glass', { volume: 0.6 });
-      this.big.setText('Не туда, но дзынь');
+      this.big.setText('Дзынь, но не туда');
+      this.sub.setText(`Цель — ${this.target.name}.`);
     } else {
-      this.tweens.add({ targets: b, y: 230, angle: b.angle + 200, duration: 400, ease: 'Quad.in', onComplete: () => b.destroy() });
+      if (r === 'ground') { this.glass.explode(8, x, 236); this.sfx('s_glass', { volume: 0.4 }); }
+      b.destroy();
       this.big.setText('Мимо');
-      // подсказка, что пошло не так
-      const dp = this.lastPower - IDEAL_POWER;
-      this.sub.setText(Math.abs(dp) > 0.09 ? (dp < 0 ? 'Слабо бросил — бутылка ушла ниже. Жми позже.' : 'Слишком сильно — улетела выше. Жми раньше.')
-        : 'Прицел был не в круге или снёс ветер.');
+      const cy = this.fly.crossY;
+      this.sub.setText(cy === null ? 'Не долетела — тяни сильнее.'
+        : cy < this.tp.y ? 'Пролетела выше цели — тяни слабее или ниже.' : 'Прошла ниже цели — тяни сильнее или выше.');
     }
     this.counter.setText(`Бутылка ${this.n}/${TOTAL} · попаданий ${this.hits}`);
-    this.time.delayedCall(1100, () => this.nextBottle());
+    if (r === 'hit' && this.target.type === 'squirrel') this.time.delayedCall(800, () => { this.squirrel.y = 64; this.squirrelTail.y = 60; this.squirrel.angle = 0; this.squirrelTail.angle = 0; });
+    this.time.delayedCall(r === 'hit' ? 1300 : 2200, () => this.nextBottle());
   }
 
   finish() {

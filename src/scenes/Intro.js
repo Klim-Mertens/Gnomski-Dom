@@ -62,8 +62,9 @@ export class IntroScene extends Phaser.Scene {
       if (i >= CAPTIONS.length) return this.finish();
       this.caption.setAlpha(0).setText(CAPTIONS[i++]);
       this.tweens.add({ targets: this.caption, alpha: 1, duration: 900 });
-      this.tweens.add({ targets: this.caption, alpha: 0, duration: 700, delay: 4300 });
-      this.time.delayedCall(5200, next);
+      const hold = Math.max(6000, 3000 + CAPTIONS[i - 1].length * 55);   // дольше, чтобы дочитать
+      this.tweens.add({ targets: this.caption, alpha: 0, duration: 700, delay: hold });
+      this.time.delayedCall(hold + 900, next);
     };
     this.time.delayedCall(1500, next);
     this.input.keyboard.on('keydown-SPACE', () => this.finish());

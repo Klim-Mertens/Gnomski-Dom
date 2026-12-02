@@ -28,6 +28,67 @@ rig = Rig(base, parts, pad=44)
 W, H = rig.size
 TIP = (72 + 44, -1 + 44)   # sword tip in padded coords (arm part space)
 
+# ---- оружие: WEAPON=sword (как нарисован) | hammer | halberd ----
+WEAPON = os.environ.get('WEAPON', 'sword')
+L0, L1 = (2.0, 26.0), (68.0, 2.0)          # ось меча в исходнике: рукоять слева-снизу -> остриё справа-вверху
+def _axis(t):
+    return (L0[0] + (L1[0] - L0[0]) * t, L0[1] + (L1[1] - L0[1]) * t)
+def draw_weapon(kind):
+    arm = rig.parts['arm']; img = arm['img'].copy(); Hh, Ww = img.shape[:2]
+    pd = 44
+    ux, uy = L1[0] - L0[0], L1[1] - L0[1]; ln = math.hypot(ux, uy); ux, uy = ux / ln, uy / ln
+    nx, ny = -uy, ux
+    yy, xx = np.mgrid[0:Hh, 0:Ww]
+    rx, ry = xx - pd - L0[0], yy - pd - L0[1]
+    along, across = rx * ux + ry * uy, rx * nx + ry * ny
+    # стираем клинок дальше гарды (гарда ~ на 30% оси, над плечом)
+    blade = (along > ln * 0.40) & (np.abs(across) < 4.5)
+    img[blade, 3] = 0
+    im = Image.fromarray(img); d = ImageDraw.Draw(im)
+    P2 = lambda t, o=0.0: (pd + L0[0] + ux * t + nx * o, pd + L0[1] + uy * t + ny * o)
+    WOOD = [(58, 38, 26), (96, 64, 40), (132, 92, 58)]
+    STEEL = [(28, 30, 38), (74, 80, 92), (128, 136, 150), (196, 204, 216), (240, 244, 250)]
+    end = ln * (1.0 if kind == 'hammer' else 1.28)
+    # древко: тёмный край, середина, светлая полоса
+    for o, c in ((-1.4, WOOD[0]), (-0.4, WOOD[1]), (0.6, WOOD[2]), (1.5, WOOD[0])):
+        d.line([P2(ln * 0.36, o), P2(end, o)], fill=c + (255,), width=1)
+    for t in np.arange(ln * 0.5, end - 6, 7):          # обмотка
+        d.line([P2(t, -1.6), P2(t + 1.2, 1.6)], fill=(40, 26, 20, 255), width=1)
+    if kind == 'hammer':
+        c = ln * 0.95
+        # боёк: тяжёлый стальной брусок поперёк древка
+        def quad(t0, t1, o0, o1, col):
+            d.polygon([P2(t0, o0), P2(t1, o0), P2(t1, o1), P2(t0, o1)], fill=col + (255,))
+        quad(c - 7, c + 7, -10, 9, STEEL[0])
+        quad(c - 6, c + 6, -9, 8, STEEL[2])
+        quad(c - 6, c - 3, -9, 8, STEEL[3])
+        quad(c + 3, c + 6, -9, 8, STEEL[1])
+        quad(c - 7, c + 7, -10, -7, STEEL[1])         # бьющая грань
+        quad(c - 7, c + 7, 6, 9, STEEL[1])
+        quad(c - 2, c + 2, -9, 8, (150, 60, 40))      # медная полоса
+        quad(c - 1, c, -9, 8, (210, 120, 70))
+        d.point(P2(c - 5, -8), fill=STEEL[4] + (255,)); d.point(P2(c - 4, -8), fill=STEEL[4] + (255,))
+        tip = P2(c, 0)
+    else:
+        c = ln * 1.12
+        # секира: полумесяц с одной стороны, клюв с другой, пика на конце
+        blade_pts = [P2(c - 9, 1.5), P2(c - 12, 7), P2(c - 8, 12), P2(c + 1, 14), P2(c + 9, 11), P2(c + 7, 5), P2(c + 4, 1.5)]
+        d.polygon(blade_pts, fill=STEEL[0] + (255,))
+        inner = [P2(c - 8, 2.5), P2(c - 10, 7), P2(c - 7, 11), P2(c + 1, 12.5), P2(c + 7, 10), P2(c + 5, 5), P2(c + 3, 2.5)]
+        d.polygon(inner, fill=STEEL[2] + (255,))
+        d.line([P2(c - 9, 8), P2(c - 6, 12), P2(c + 1, 13.5), P2(c + 8, 10.5)], fill=STEEL[4] + (255,), width=1)
+        d.polygon([P2(c - 3, -1.5), P2(c + 3, -1.5), P2(c + 1, -8)], fill=STEEL[1] + (255,))   # клюв
+        d.line([P2(c - 1, -2), P2(c + 1, -7)], fill=STEEL[3] + (255,))
+        d.polygon([P2(end - 1, -2.2), P2(end + 9, 0), P2(end - 1, 2.2)], fill=STEEL[1] + (255,))   # пика
+        d.line([P2(end - 1, -0.5), P2(end + 7, 0)], fill=STEEL[4] + (255,))
+        d.line([P2(c - 13, -2), P2(c - 13, 2)], fill=(150, 60, 40, 255), width=2)              # кольцо
+        tip = P2(end + 6, 0)
+    a2 = np.asarray(im).copy()
+    arm['img'] = a2; arm['mask'] = a2[..., 3] > 0
+    return (round(tip[0]), round(tip[1]))
+if WEAPON != 'sword':
+    TIP = draw_weapon(WEAPON)
+
 def tip_world(arm_ang, torso_ang=0, off=(0, 0)):
     from rig import rot_pt
     p = rot_pt(TIP, (SH[0] + 44, SH[1] + 44), arm_ang, (0, 0))
@@ -105,26 +166,28 @@ def sparks(img, x, y):
     return img
 A['attack'] = []
 #        arm  torso tdx tdy hdx legL legR cape
+# v3: высокий замах за голову с паузой -> короткий быстрый рубящий удар с выпадом -> тяжёлое «досаживание» -> возврат
 keys = [(0,    0,   0,  0,  0,   0,   0,   0),
-        (16,   6,  -1,  1,  0,  -4,   4,  -4),
-        (32,  10,  -2,  2, -1,  -7,   7,  -8),
-        (38,  12,  -2,  3, -1,  -8,   8, -10),
-        (0,   -4,   2,  0,  3,  10,  -6,   6),
-        (-60, -10,  4,  1,  7,  16, -10,  12),
-        (-70, -13,  5,  2,  7,  16, -10,  14),
-        (-74, -11,  4,  2,  7,  14,  -9,  12),
-        (-50,  -7,  3,  1,  5,   9,  -5,   7),
-        (-25,  -4,  1,  1,  3,   4,  -2,   3),
+        (22,   5,  -1,  1,  0,  -3,   3,  -3),
+        (48,  10,  -2,  0, -1,  -6,   6,  -7),
+        (62,  13,  -3, -1, -2,  -8,   8, -10),
+        (64,  13,  -3, -1, -2,  -8,   8, -11),
+        (-15, -6,   3,  1,  4,  12,  -7,   8),
+        (-62, -12,  6,  3,  8,  18, -11,  14),
+        (-68, -13,  6,  4,  8,  18, -11,  15),
+        (-64, -11,  5,  3,  7,  15,  -9,  12),
+        (-45,  -7,  3,  2,  5,  10,  -6,   7),
+        (-22,  -4,  1,  1,  3,   5,  -3,   3),
         (-8,   -1,  0,  0,  1,   1,   0,   1)]
 for k, (arm, tor, tdx, tdy, hdx, lL, lR, cp) in enumerate(keys):
     f = P({'arm': arm, 'torso': tor, 'cape': cp, 'legL': lL, 'legR': lR}, {'torso': (tdx, tdy), 'hips': (hdx, 0)})
     layer = Image.new('RGBA', f.size)
-    if k == 4: crescent_smear(layer, keys[3][0], arm, (tor, tdx, tdy, hdx), (0.35, 1.0))
-    if k == 5: crescent_smear(layer, keys[3][0] - 10, arm, (tor, tdx, tdy, hdx))
-    if k == 6: crescent_smear(layer, keys[5][0] + 40, arm, (tor, tdx, tdy, hdx), (0.0, 1.0), strong=False)
-    if k in (4, 5, 6) and not NOFX:
+    if k == 5: crescent_smear(layer, keys[4][0], arm, (tor, tdx, tdy, hdx), (0.35, 1.0))
+    if k == 6: crescent_smear(layer, keys[4][0] - 20, arm, (tor, tdx, tdy, hdx))
+    if k == 7: crescent_smear(layer, keys[6][0] + 40, arm, (tor, tdx, tdy, hdx), (0.0, 1.0), strong=False)
+    if k in (5, 6, 7) and not NOFX:
         under = Image.new('RGBA', f.size); under.alpha_composite(layer); under.alpha_composite(f); f = under
-    if k == 5 and not NOFX:
+    if k == 6 and not NOFX:
         tx, ty = tipw(arm, tor, tdx, tdy, hdx); sparks(f, tx, ty)
     A['attack'].append(f)
 # roll: crouch, 360 tumble with RotSprite, land
