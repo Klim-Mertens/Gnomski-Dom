@@ -36,3 +36,12 @@ const game = new Phaser.Game({
 
 // Для отладки из консоли браузера: window.game.scene.getScene('Forest')
 window.game = game;
+
+// Защита от случайного закрытия вкладки: Ctrl — щит, а Ctrl+W браузер не даёт перехватить.
+// Пока идёт игра в локации, браузер переспросит «Покинуть сайт?».
+const inField = () => ['Forest', 'City', 'Fortress', 'Bottles'].some((k) => game.scene.isActive(k) || game.scene.isPaused(k));
+window.addEventListener('beforeunload', (e) => { if (inField()) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('keydown', (e) => {
+  // Ctrl+S/D/A/F и т.п. не должны открывать окна браузера посреди боя
+  if (e.ctrlKey && inField() && ['KeyS', 'KeyD', 'KeyA', 'KeyF', 'KeyP', 'KeyG'].includes(e.code)) e.preventDefault();
+});

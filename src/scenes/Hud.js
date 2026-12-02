@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { HEROES } from '../data/heroes.js';
+import { HEROES, HERO_IDS } from '../data/heroes.js';
 import { xpForLevel } from '../data/heroes.js';
 import { txt } from '../systems/ui.js';
 
@@ -21,6 +21,7 @@ export class HudScene extends Phaser.Scene {
     this.goal = txt(this, 8, 44, '', 8, '#ffe08a', { strokeThickness: 2 });
     this.goalHint = txt(this, this.scale.width - 8, this.scale.height - 10, 'Tab — карта и план', 7, '#8a7e98', { origin: [1, 0.5] });
     this.arrow = this.add.graphics();
+    this.weaponTxt = txt(this, 8, this.scale.height - 10, '', 8, '#e0c890', { origin: [0, 0.5], strokeThickness: 2 });
     this.compNames = this.forest.companions.map((c, i) =>
       txt(this, this.scale.width - 8, 8 + i * 18, HEROES[c.cid].name, 8, '#c8b8a8', { origin: [1, 0] }));
     this.noStamFlash = 0;
@@ -65,10 +66,12 @@ export class HudScene extends Phaser.Scene {
       const y = 18 + i * 18;
       this.bar(this.scale.width - 72, y, 64, 3, c.hp / c.maxHp, c.down ? 0x5a5464 : 0x6ff0e0);
       this.compNames[i].setColor(c.down ? '#6a6078' : '#c8b8a8')
-        .setText(HEROES[c.cid].name + (c.down ? ' (поднять: стой рядом)' : ''));
+        .setText(`[${HERO_IDS.indexOf(c.cid) + 1}] ` + HEROES[c.cid].name + (c.down ? ' (поднять: стой рядом)' : ''));
     });
 
     this.drawGuide(f, time);
+    const w = f.weapon;
+    this.weaponTxt.setText(`Оружие: ${w.name} — ${w.note}  [X] сменить`);
 
     const left = st.stinkUntil - f.time.now;
     if (left > 0) {

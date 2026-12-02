@@ -9,13 +9,13 @@ const CAMPFIRE = { x: 300, y: 690 };
 const HERMIT_POS = { x: 1420, y: 640 };
 const EAST_EXIT = { x: 1540, y: 655 };   // тропа уходит на восток — к Остенграду
 
+// Врагов меньше, но каждый опаснее (серии ударов, волки кружат)
 const SPAWNS = [
-  { type: 'hollow', x: 700, y: 600, n: 2 },
-  { type: 'wolf', x: 900, y: 400, n: 3 },
-  { type: 'hollow', x: 1150, y: 880, n: 3 },
-  { type: 'wolf', x: 1300, y: 330, n: 2 },
-  { type: 'hollow', x: 600, y: 260, n: 2 },
-  { type: 'hollow', x: 1080, y: 620, n: 1 },
+  { type: 'hollow', x: 700, y: 600, n: 1 },
+  { type: 'wolf', x: 900, y: 400, n: 2 },
+  { type: 'hollow', x: 1150, y: 880, n: 2 },
+  { type: 'wolf', x: 1300, y: 330, n: 1 },
+  { type: 'hollow', x: 600, y: 260, n: 1 },
 ];
 
 const STINK_MS = 3 * 60 * 1000; // сколько воняет после бутылки

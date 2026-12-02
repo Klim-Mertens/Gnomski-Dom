@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { HEROES, HERO_IDS, derive, xpForLevel, MAX_LEVEL } from '../data/heroes.js';
+import { HEROES, HERO_IDS, WEAPONS, weaponsOf, derive, xpForLevel, MAX_LEVEL } from '../data/heroes.js';
 import { PHRASES, BARKS } from '../data/texts.js';
 import { WORLD } from '../gfx/palette.js';
 import { txt, Dialogue } from '../systems/ui.js';
@@ -17,11 +17,21 @@ export const RANGE_K = 1.6;     // персонажи крупные — дал�
 
 // Типы врагов. hp — здоровье, dmg — урон, speed — скорость, xp — опыт,
 // reach — с какого расстояния бьёт, windup — замах (время, чтобы успеть перекатиться)
+// combo — наборы ударов, враг выбирает один и бьёт серией (между ударами chainGap мс).
+// guard — шанс закрыться щитом от обычного удара (сильный удар и молот пробивают),
+// poise — во время замаха обычный удар его не сбивает. windup — [мин, макс] мс: ритм не угадать.
 export const ENEMY_TYPES = {
-  hollow: { hp: 34, dmg: 9, speed: 34, xp: 12, reach: 34, windup: 600, body: [18, 10, 31, 66], smear: 0x40e0c0 },
-  wolf: { hp: 20, dmg: 6, speed: 80, xp: 8, reach: 100, windup: 420, body: [30, 10, 25, 66] },
-  soldier: { hp: 52, dmg: 12, speed: 42, xp: 20, reach: 42, windup: 520, body: [18, 10, 31, 66], smear: 0xc8c8e0 },
+  hollow: { hp: 60, dmg: 6, speed: 38, xp: 18, reach: 34, windup: [420, 760], chainGap: 280, body: [18, 10, 31, 66], smear: 0x40e0c0,
+    combo: [['swipe', 'swipe'], ['swipe', 'lunge'], ['swipe', 'swipe', 'swipe']] },
+  wolf: { hp: 34, dmg: 5, speed: 85, xp: 12, reach: 100, windup: [300, 560], chainGap: 420, body: [30, 10, 25, 66], circle: true,
+    combo: [['lunge'], ['lunge', 'lunge']] },
+  soldier: { hp: 84, dmg: 8, speed: 44, xp: 28, reach: 42, windup: [380, 660], chainGap: 300, body: [18, 10, 31, 66], smear: 0xc8c8e0,
+    guard: 0.45, poise: true, combo: [['slash', 'slash', 'thrust'], ['thrust'], ['slash', 'thrust'], ['slash', 'slash']] },
+  archer: { hp: 44, dmg: 6, speed: 40, xp: 22, reach: 220, keep: 130, windup: [650, 950], chainGap: 520, body: [18, 10, 31, 66],
+    ranged: true, combo: [['shot'], ['shot', 'shot']] },
 };
+// урон врагов растёт с уровнем отряда: в начале бьют несильно
+const enemyDmgMul = (lvl) => Math.min(1.3, 0.6 + 0.08 * (lvl - 1));
 
 export class FieldScene extends Phaser.Scene {
   init(data) {
@@ -216,12 +226,15 @@ export class FieldScene extends Phaser.Scene {
       const d = derive(HEROES[id].stats, this.saveData.level);
       s.maxHp = Math.round(d.maxHp * 0.8); s.hp = s.maxHp;
       s.dmg = d.damage * 0.55; s.speed = d.speed * 1.05;
-      s.cool = HEROES[id].weapon.cooldown * 2.2; s.nextHit = 0; s.down = false; s.revive = 0;
+      s.cool = WEAPONS[this.weaponFor(id)].cooldown * 2.2; s.nextHit = 0; s.down = false; s.revive = 0;
       s.nextHeal = 0; s.nextIdleBark = this.time.now + Phaser.Math.Between(15000, 30000);
       this.physics.add.collider(s, this.obstacles);
       return s;
     });
 
+    this.projectiles = [];
+    this.fxG = this.add.graphics().setDepth(9000);     // шкала замаха над героем
+    this.shield = this.add.image(0, 0, 'shield').setVisible(false);
     this.enemies = this.physics.add.group();
     this.physics.add.collider(this.enemies, this.obstacles);
     this.physics.add.collider(this.enemies, this.enemies);
@@ -250,7 +263,7 @@ export class FieldScene extends Phaser.Scene {
     const T = ENEMY_TYPES[type];
     const e = this.makeActor(type, x, y, T.body);
     this.enemies.add(e);
-    e.T = T; e.type = type; e.hp = T.hp + this.saveData.level * 3; e.state = 'idle'; e.until = 0;
+    e.T = T; e.type = type; e.hp = T.hp + this.saveData.level * 5; e.maxHp = e.hp; e.state = 'idle'; e.until = 0; e.comboQ = [];
     e.home = { x, y };
     e.anims.setProgress(Math.random());   // чтобы не дышали в унисон
     return e;
@@ -262,13 +275,29 @@ export class FieldScene extends Phaser.Scene {
     this.keys = this.input.keyboard.addKeys({
       up: K.W, down: K.S, left: K.A, right: K.D,
       up2: K.UP, down2: K.DOWN, left2: K.LEFT, right2: K.RIGHT,
+      sprint: K.SHIFT, block: K.CTRL, block2: K.F,
     });
-    this.input.on('pointerdown', (p) => { if (p.leftButtonDown()) this.tryAttack(true); });
+    // ЛКМ: нажал — замах, отпустил — удар (держал дольше — сильный удар). ПКМ — щит.
+    this.input.mouse?.disableContextMenu();
+    this.mouseBlock = false;
+    this.input.on('pointerdown', (p) => {
+      if (p.rightButtonDown()) this.mouseBlock = true;
+      else if (p.leftButtonDown()) this.startCharge(true);
+    });
+    this.input.on('pointerup', (p) => {
+      if (p.rightButtonReleased()) this.mouseBlock = false;
+      if (p.leftButtonReleased()) this.releaseCharge(true);
+    });
+    this.input.keyboard.on('keyup-J', () => this.releaseCharge(false));
+    // 1/2/3 — сменить героя, X или колесо мыши — сменить оружие
+    ['ONE', 'TWO', 'THREE'].forEach((k, i) => this.input.keyboard.on(`keydown-${k}`, () => this.switchHero(HERO_IDS[i])));
+    this.input.keyboard.on('keydown-X', () => this.cycleWeapon(1));
+    this.input.on('wheel', (_p, _o, _dx, dy) => this.cycleWeapon(dy > 0 ? 1 : -1));
     this.input.keyboard.on('keydown-SPACE', () => {
       if (this.dialogue.active) return this.dialogue.next();
       this.tryDodge();
     });
-    this.input.keyboard.on('keydown-J', () => this.tryAttack(false));
+    this.input.keyboard.on('keydown-J', (ev) => { if (!ev.repeat) this.startCharge(false); });
     // Карта и план действий: Tab или Q
     this.input.keyboard.addCapture('TAB');
     this.input.keyboard.on('keydown-TAB', () => this.openMap());
@@ -313,6 +342,8 @@ export class FieldScene extends Phaser.Scene {
       this.updateEnemies(time);
       this.updateNpcs(time);
     }
+    this.updateProjectiles(delta / 1000);
+    this.drawPlayerFx(time);
     this.updateProximity();
     this.updateMusic(time);
 
@@ -344,37 +375,62 @@ export class FieldScene extends Phaser.Scene {
 
   updatePlayer(time, dt) {
     const k = this.keys, p = this.player, st = this.st;
-    st.stamina = Math.min(this.d.maxStamina, st.stamina + 26 * dt);
+    this.blocking = (k.block.isDown || k.block2.isDown || this.mouseBlock) && !this.dodging && !this.dialogue.active
+      && time > (this.guardBrokenUntil || 0) && st.stamina > 0;
+    const regen = this.blocking ? 6 : this.sprinting ? -28 : 26;
+    st.stamina = Phaser.Math.Clamp(st.stamina + regen * dt, 0, this.d.maxStamina);
     if (st.raging && time > st.raging) { st.raging = 0; p.clearTint(); }
 
     if (this.dialogue.active || this.cinematic) { p.setVelocity(0); this.loco(p, false); return; }
     if (this.dodging) return;
     if (time < this.lungeUntil) return;
 
-    let vx = 0, vy = 0;
-    if (k.left.isDown || k.left2.isDown) vx -= 1;
-    if (k.right.isDown || k.right2.isDown) vx += 1;
-    if (k.up.isDown || k.up2.isDown) vy -= 1;
-    if (k.down.isDown || k.down2.isDown) vy += 1;
-    const v = new Phaser.Math.Vector2(vx, vy);
+    const v = this.moveInput();
+    const vx = v.x;
     const attacking = time < p.animLock;
+    // Щит: присел и закрылся — стоим на месте, лицом к курсору (или куда смотрели)
+    if (this.blocking) {
+      p.setVelocity(0);
+      this.sprinting = false;
+      if (time - this.input.activePointer.moveTime < 2000) {
+        const wp = this.input.activePointer.positionToCamera(this.cameras.main);
+        const a = Phaser.Math.Angle.Between(p.x, p.y - 24, wp.x, wp.y);
+        this.facing.set(Math.cos(a), Math.sin(a));
+      }
+      p.setFlipX(this.facing.x < 0);
+      if (time > p.animLock) { p.anims.stop(); p.setFrame(this.cache.json.get('anims')[p.texture.key].idle[0]); }
+      p.setScale(1, 0.9);
+      return;
+    }
+    p.setScale(1);
+    this.sprinting = k.sprint.isDown && v.lengthSq() > 0 && st.stamina > 2 && !attacking && !this.charge;
+    p.anims.timeScale = this.sprinting ? 1.6 : 1;
     if (v.lengthSq() > 0) {
       v.normalize();
       this.facing.copy(v);
       if (vx && !attacking) p.setFlipX(vx < 0);
     }
     // во время удара двигаемся медленнее — удар «весит»
-    const speed = this.d.speed * (st.raging ? 1.15 : 1) * (attacking ? 0.35 : 1);
+    const speed = this.d.speed * (st.raging ? 1.15 : 1) * (attacking ? 0.35 : 1) * (this.sprinting ? 1.6 : 1) * (this.charge ? 0.5 : 1);
+    if (this.sprinting && Math.random() < 0.25) {
+      this.add.particles(p.x, p.y, 'px', { speed: { min: 5, max: 20 }, lifespan: 300, scale: { start: 1.2, end: 0 }, tint: 0x6a6040,
+        alpha: { start: 0.5, end: 0 }, emitting: false }).setDepth(p.y - 1).explode(2);
+    }
     p.setVelocity(v.x * speed, v.y * speed);
     this.loco(p, v.lengthSq() > 0);
   }
 
   tryDodge() {
     const st = this.st, p = this.player;
-    if (this.dodging || this.dead || this.leaving || st.stamina < 20) return;
+    if (this.dodging || this.dead || this.leaving || this.levelUpOpen || st.stamina < 20) return;
     st.stamina -= 20;
     this.dodging = true;
-    const dir = this.facing.clone().normalize();
+    this.charge = null;
+    p.setScale(1);
+    // перекат туда, куда жмёшь стрелки/WASD; стоишь на месте — туда, куда смотришь
+    const mv = this.moveInput();
+    const dir = (mv.lengthSq() > 0 ? mv : this.facing.clone()).normalize();
+    this.facing.copy(dir);
     if (dir.x) p.setFlipX(dir.x < 0);
     p.setVelocity(dir.x * 270, dir.y * 270);
     this.oneShot(p, 'dodge', { frameRate: 18 });
@@ -398,15 +454,64 @@ export class FieldScene extends Phaser.Scene {
     this.floatText(this.player.x, this.player.y - 70, 'ЯРОСТЬ!', '#d8283a', 12);
   }
 
-  tryAttack(fromMouse) {
-    if (this.dead || this.dodging || this.dialogue.active || this.levelUpOpen || this.leaving || this.cinematic) return;
-    const now = this.time.now, w = this.hero.weapon, st = this.st, p = this.player;
+  moveInput() {
+    const k = this.keys;
+    let vx = 0, vy = 0;
+    if (k.left.isDown || k.left2.isDown) vx -= 1;
+    if (k.right.isDown || k.right2.isDown) vx += 1;
+    if (k.up.isDown || k.up2.isDown) vy -= 1;
+    if (k.down.isDown || k.down2.isDown) vy += 1;
+    const v = new Phaser.Math.Vector2(vx, vy);
+    return v.lengthSq() > 0 ? v.normalize() : v;
+  }
+
+  // ---------- ОРУЖИЕ ----------
+  weaponFor(heroId) {
+    const list = weaponsOf(heroId, this.saveData.level);
+    const pick = this.saveData.weapons?.[heroId];
+    return list.includes(pick) ? pick : list[0];
+  }
+
+  get weapon() { return WEAPONS[this.weaponFor(this.heroId)]; }
+
+  cycleWeapon(dir) {
+    if (this.dead || this.levelUpOpen || this.dialogue?.active) return;
+    const list = weaponsOf(this.heroId, this.saveData.level);
+    if (list.length < 2) { this.floatText(this.player.x, this.player.y - 76, 'Другого оружия пока нет', '#a898a8', 8); return; }
+    const i = (list.indexOf(this.weaponFor(this.heroId)) + dir + list.length) % list.length;
+    this.saveData.weapons = { ...(this.saveData.weapons || {}), [this.heroId]: list[i] };
+    this.sfx('s_click');
+    this.floatText(this.player.x, this.player.y - 76, WEAPONS[list[i]].name, '#e0c890', 9);
+  }
+
+  // Замах: держишь кнопку — шкала растёт; отпустил — удар. Полная шкала = сильный удар.
+  startCharge(fromMouse) {
+    if (this.dead || this.dodging || this.dialogue.active || this.levelUpOpen || this.leaving || this.cinematic || this.blocking) return;
+    if (this.charge) return;
+    this.charge = { t0: this.time.now, mouse: fromMouse };
+  }
+
+  chargePower() {
+    if (!this.charge) return 0;
+    return Phaser.Math.Clamp((this.time.now - this.charge.t0 - 140) / 460, 0, 1);
+  }
+
+  releaseCharge(fromMouse) {
+    if (!this.charge) return;
+    const heavy = this.chargePower() >= 1;
+    this.charge = null;
+    this.tryAttack(fromMouse, heavy);
+  }
+
+  tryAttack(fromMouse, heavy = false) {
+    if (this.dead || this.dodging || this.dialogue.active || this.levelUpOpen || this.leaving || this.cinematic || this.blocking) return;
+    const now = this.time.now, w = this.weapon, st = this.st, p = this.player;
     if (now < this.nextAttack) return;
-    if (st.stamina < w.cost) { this.events.emit('noStamina'); return; }
-    st.stamina -= w.cost;
-    this.nextAttack = now + w.cooldown;
-    this.combo = now - (this.lastAttack || 0) < 800 ? ((this.combo || 0) + 1) % 3 : 0;
-    this.lastAttack = now;
+    const cost = w.cost * (heavy ? 1.6 : 1);
+    if (st.stamina < cost) { this.events.emit('noStamina'); return; }
+    st.stamina -= cost;
+    this.nextAttack = now + w.cooldown * (heavy ? 1.25 : 1);
+    this.combo = ((this.combo || 0) + 1) % 2;
 
     let ang;
     if (fromMouse) {
@@ -416,34 +521,254 @@ export class FieldScene extends Phaser.Scene {
     } else ang = Math.atan2(this.facing.y, this.facing.x);
     p.setFlipX(Math.cos(ang) < 0);
 
-    const heavy = this.combo === 2;
-    // Анимация удара: замах -> удар (кадр 3 из 5) -> возврат. Под скорость оружия героя.
-    // число кадров удара у героев разное (старые — 5, новые — 11): скорость подгоняем под оружие
+    // число кадров удара у героев разное: скорость анимации подгоняем под оружие
     const nAtk = this.anims.get(`${p.texture.key}_attack`)?.frames.length || 5;
     const fps = Math.max(14, nAtk / (w.cooldown * 0.9 / 1000)) * (heavy ? 0.85 : 1);
     const len = this.oneShot(p, 'attack', { frameRate: fps });
-    this.sfx(heavy ? 's_swing_heavy' : 's_swing', { volume: 0.7 });
+    const dmg = this.d.damage * w.dmg * (heavy ? 1.9 : 1) * (st.raging ? 2 : 1);
+    if (heavy) this.floatText(p.x, p.y - 80, 'СИЛЬНЫЙ!', '#ffe08a', 9);
 
-    this.time.delayedCall(len * 0.4, () => {
-      if (this.dead) return;
-      const range = w.range * RANGE_K * (heavy ? 1.25 : 1);
-      this.swingSmear(p.x, p.y - 26, ang, range, w.arc, heavy, this.combo % 2 === 1, this.hero.color);
-      this.lungeUntil = this.time.now + 90;
-      p.setVelocity(Math.cos(ang) * (heavy ? 140 : 90), Math.sin(ang) * (heavy ? 140 : 90));
-
-      const inArc = (tx, ty) => {
-        const dist = Phaser.Math.Distance.Between(p.x, p.y - 24, tx, ty);
-        const diff = Math.abs(Phaser.Math.Angle.Wrap(Phaser.Math.Angle.Between(p.x, p.y - 24, tx, ty) - ang));
-        return dist < range + 16 && diff < w.arc / 2 + 0.4;
-      };
-      const dmg = this.d.damage * (heavy ? 1.8 : 1) * (st.raging ? 2 : 1);
-      let hitAny = false;
-      this.enemies.getChildren().slice().forEach((e) => {
-        if (inArc(e.x, e.y - 20)) { hitAny = true; this.hitEnemy(e, dmg * Phaser.Math.FloatBetween(0.85, 1.15), ang, heavy); }
+    if (w.kind === 'melee') {
+      this.sfx(heavy ? 's_swing_heavy' : 's_swing', { volume: 0.7 });
+      this.time.delayedCall(len * 0.4, () => this.meleeHit(w, ang, dmg, heavy));
+    } else if (w.kind === 'arrow') {
+      this.time.delayedCall(len * 0.55, () => {
+        if (this.dead) return;
+        this.sfx('s_throw', { volume: 0.6, rate: 1.4 });
+        const n = w.spread || 1;
+        for (let i = 0; i < n; i++) {
+          const a = ang + (i - (n - 1) / 2) * 0.17;
+          this.spawnProjectile({ x: p.x + Math.cos(a) * 14, y: p.y - 26 + Math.sin(a) * 8, ang: a, speed: w.speed * (heavy ? 1.3 : 1),
+            dmg: dmg / (n > 1 ? 1.2 : 1), owner: 'player', tex: 'arrow', pierce: (w.pierce || 1) + (heavy ? 1 : 0), heavy, life: 900 });
+        }
       });
-      if (this.onSwing(inArc, ang, heavy)) hitAny = true;
-      if (hitAny) this.hitStop(heavy ? 90 : 50);
+    } else {
+      this.time.delayedCall(len * 0.45, () => this.castSpell(w, ang, dmg, heavy, p, 'player'));
+    }
+  }
+
+  meleeHit(w, ang, dmg, heavy) {
+    const p = this.player;
+    if (this.dead) return;
+    const range = w.range * RANGE_K * (heavy ? 1.25 : 1);
+    this.swingSmear(p.x, p.y - 26, ang, range, w.arc, heavy, this.combo === 1, this.hero.color);
+    this.lungeUntil = this.time.now + 90;
+    p.setVelocity(Math.cos(ang) * (heavy ? 140 : 90), Math.sin(ang) * (heavy ? 140 : 90));
+    const inArc = (tx, ty) => {
+      const dist = Phaser.Math.Distance.Between(p.x, p.y - 24, tx, ty);
+      const diff = Math.abs(Phaser.Math.Angle.Wrap(Phaser.Math.Angle.Between(p.x, p.y - 24, tx, ty) - ang));
+      return dist < range + 16 && diff < w.arc / 2 + 0.4;
+    };
+    let hitAny = false;
+    this.enemies.getChildren().slice().forEach((e) => {
+      if (inArc(e.x, e.y - 20)) {
+        hitAny = true;
+        this.hitEnemy(e, dmg * Phaser.Math.FloatBetween(0.85, 1.15), ang, heavy || !!w.stun, false, w.stun);
+      }
     });
+    if (this.onSwing(inArc, ang, heavy)) hitAny = true;
+    if (hitAny) this.hitStop(heavy ? 90 : 50);
+  }
+
+  // Магия Эдрика (и его же как спутника): искра, огненный шар, цепная молния
+  castSpell(w, ang, dmg, heavy, caster, owner) {
+    if (!caster.active || (owner === 'player' && this.dead)) return;
+    const x = caster.x + Math.cos(ang) * 16, y = caster.y - 30 + Math.sin(ang) * 8;
+    if (w.fx === 'chain') {
+      this.sfx('s_rage', { volume: 0.35, rate: 1.8 });
+      const hit = new Set();
+      let from = { x, y }, n = (w.chain || 3) + (heavy ? 1 : 0);
+      // первая цель — ближайшая к линии взгляда в пределах дальности
+      let cur = null, best = Infinity;
+      this.enemies.getChildren().forEach((e) => {
+        const d = Phaser.Math.Distance.Between(x, y, e.x, e.y - 22);
+        const off = Math.abs(Phaser.Math.Angle.Wrap(Phaser.Math.Angle.Between(x, y, e.x, e.y - 22) - ang));
+        if (d < w.range && off < 0.9 && d + off * 80 < best) { best = d + off * 80; cur = e; }
+      });
+      if (!cur) { this.zap(x, y, x + Math.cos(ang) * 60, y + Math.sin(ang) * 60); return; }
+      while (cur && n-- > 0) {
+        this.zap(from.x, from.y, cur.x, cur.y - 22);
+        hit.add(cur);
+        const a = Phaser.Math.Angle.Between(from.x, from.y, cur.x, cur.y);
+        from = { x: cur.x, y: cur.y - 22 };
+        this.hitEnemy(cur, dmg, a, heavy, owner !== 'player');
+        let next = null, nb = 100;
+        this.enemies.getChildren().forEach((e) => {
+          if (hit.has(e) || !e.active) return;
+          const d = Phaser.Math.Distance.Between(from.x, from.y, e.x, e.y - 22);
+          if (d < nb) { nb = d; next = e; }
+        });
+        cur = next;
+      }
+      return;
+    }
+    const fire = w.fx === 'fire';
+    this.sfx('s_heal', { volume: 0.4, rate: fire ? 0.7 : 1.6 });
+    this.spawnProjectile({ x, y, ang, speed: w.speed, dmg, owner, tex: 'glow', heavy,
+      tint: fire ? 0xff7a2a : 0x9af0ff, scale: (fire ? 0.45 : 0.3) * (heavy ? 1.4 : 1), add: true,
+      aoe: fire ? w.aoe * (heavy ? 1.4 : 1) : 0, life: 1100, trail: fire ? [0xffd070, 0xff6020] : [0xffffff, 0x6ff0e0] });
+  }
+
+  zap(x1, y1, x2, y2) {
+    const g = this.add.graphics().setDepth(9500).setBlendMode('ADD');
+    const pts = [[x1, y1]];
+    for (let i = 1; i < 6; i++) {
+      const t = i / 6;
+      pts.push([Phaser.Math.Linear(x1, x2, t) + Phaser.Math.Between(-6, 6), Phaser.Math.Linear(y1, y2, t) + Phaser.Math.Between(-6, 6)]);
+    }
+    pts.push([x2, y2]);
+    [[3, 0x6ff0e0, 0.5], [1, 0xffffff, 1]].forEach(([wd, c, a]) => {
+      g.lineStyle(wd, c, a).beginPath(); g.moveTo(pts[0][0], pts[0][1]);
+      pts.slice(1).forEach(([px, py]) => g.lineTo(px, py)); g.strokePath();
+    });
+    this.tweens.add({ targets: g, alpha: 0, duration: 260, onComplete: () => g.destroy() });
+  }
+
+  // ---------- СНАРЯДЫ (стрелы, магия, болты врагов) ----------
+  spawnProjectile(o) {
+    const img = this.add.image(o.x, o.y, o.tex).setRotation(o.ang).setDepth(o.y + 40);
+    if (o.tint) img.setTint(o.tint);
+    if (o.scale) img.setScale(o.scale);
+    if (o.add) img.setBlendMode('ADD');
+    let trail = null;
+    if (o.trail) {
+      trail = this.add.particles(0, 0, 'px', { speed: { min: 2, max: 12 }, lifespan: 260, scale: { start: 1.4, end: 0 },
+        tint: o.trail, blendMode: 'ADD', frequency: 20 }).setDepth(o.y + 39);
+      trail.startFollow(img);
+    }
+    this.projectiles.push({ ...o, img, trail, vx: Math.cos(o.ang) * o.speed, vy: Math.sin(o.ang) * o.speed, born: this.time.now,
+      pierce: o.pierce || 1, hit: new Set() });
+  }
+
+  updateProjectiles(dt) {
+    const now = this.time.now, p = this.player;
+    for (const pr of this.projectiles) {
+      if (pr.dead) continue;
+      pr.x += pr.vx * dt; pr.y += pr.vy * dt;
+      pr.img.setPosition(pr.x, pr.y).setDepth(pr.y + 40);
+      if (now - pr.born > pr.life || pr.x < 0 || pr.y < 0 || pr.x > this.worldW || pr.y > this.worldH) { this.endProjectile(pr, true); continue; }
+      if (pr.owner === 'enemy') {
+        // по героям: щит ловит, перекат проскакивает
+        const tgs = [p, ...this.companions.filter((c) => !c.down)];
+        for (const t of tgs) {
+          if (Phaser.Math.Distance.Between(pr.x, pr.y, t.x, t.y - 24) > 13) continue;
+          if (t === p && this.dodging) continue;
+          if (t === p && this.blockCovers(pr.x - pr.vx, pr.y - pr.vy)) {
+            this.blockedFx(pr.dmg * 0.6, 'щит!');
+          } else this.damageTarget(t, pr.dmg, null);
+          this.endProjectile(pr);
+          break;
+        }
+        continue;
+      }
+      for (const e of this.enemies.getChildren()) {
+        if (pr.hit.has(e) || Phaser.Math.Distance.Between(pr.x, pr.y, e.x, e.y - 22) > 14) continue;
+        pr.hit.add(e);
+        if (pr.aoe) { this.endProjectile(pr); break; }
+        this.hitEnemy(e, pr.dmg, pr.ang, pr.heavy, pr.owner === 'companion');
+        if (--pr.pierce <= 0) { this.endProjectile(pr); break; }
+      }
+    }
+    this.projectiles = this.projectiles.filter((pr) => !pr.dead);
+  }
+
+  endProjectile(pr, expired = false) {
+    pr.dead = true;
+    pr.trail?.stop(); this.time.delayedCall(300, () => pr.trail?.destroy());
+    if (pr.aoe) {
+      // огненный шар взрывается: урон всем рядом
+      const boom = this.add.image(pr.x, pr.y, 'glow').setTint(0xff8a2a).setBlendMode('ADD').setScale(0.4).setDepth(9400);
+      this.tweens.add({ targets: boom, scale: pr.aoe / 24, alpha: 0, duration: 320, onComplete: () => boom.destroy() });
+      this.sparks.explode(18, pr.x, pr.y);
+      this.sfx('s_hit', { volume: 0.6, rate: 0.6 });
+      this.enemies.getChildren().slice().forEach((e) => {
+        const d = Phaser.Math.Distance.Between(pr.x, pr.y, e.x, e.y - 22);
+        if (d < pr.aoe) this.hitEnemy(e, pr.dmg * (d < pr.aoe / 2 ? 1 : 0.6), Phaser.Math.Angle.Between(pr.x, pr.y, e.x, e.y), pr.heavy, pr.owner === 'companion');
+      });
+    } else if (!expired) this.sparks.explode(4, pr.x, pr.y);
+    if (pr.tex === 'arrow' && expired) {
+      // стрела втыкается в землю
+      this.tweens.add({ targets: pr.img, alpha: 0, duration: 800, delay: 400, onComplete: () => pr.img.destroy() });
+    } else pr.img.destroy();
+  }
+
+  // Щит закрывает переднюю полусферу (±70°)
+  blockCovers(fx, fy) {
+    if (!this.blocking) return false;
+    const p = this.player;
+    const a = Phaser.Math.Angle.Between(p.x, p.y - 24, fx, fy);
+    return Math.abs(Phaser.Math.Angle.Wrap(a - Math.atan2(this.facing.y, this.facing.x))) < 1.25;
+  }
+
+  blockedFx(cost, label) {
+    const p = this.player, st = this.st;
+    st.stamina -= cost;
+    this.sparks.explode(10, p.x + this.facing.x * 12, p.y - 24 + this.facing.y * 8);
+    this.sfx('s_metal', { volume: 0.7 });
+    this.floatText(p.x, p.y - 70, label, '#9ad0ff', 9);
+    if (st.stamina <= 0) {
+      // щит пробит: на полсекунды без защиты
+      st.stamina = 0;
+      this.guardBrokenUntil = this.time.now + 700;
+      this.floatText(p.x, p.y - 82, 'Щит пробит!', '#ff9a3a', 10);
+      this.cameras.main.shake(120, 0.006);
+    }
+  }
+
+  // Шкала замаха над головой и щит перед героем
+  drawPlayerFx(time) {
+    const g = this.fxG, p = this.player;
+    g.clear();
+    const pw = this.chargePower();
+    if (this.charge && time - this.charge.t0 > 140) {
+      const x = p.x - 14, y = p.y - frameOf(p.texture.key).feet * 0.82 - 6;
+      g.fillStyle(0x0e0c12, 1).fillRect(x - 1, y - 1, 30, 5);
+      g.fillStyle(pw >= 1 ? 0xffe08a : 0xb0a080, 1).fillRect(x, y, Math.round(28 * pw), 3);
+      if (pw >= 1 && Math.floor(time / 90) % 2) g.fillStyle(0xffffff, 0.8).fillRect(x, y, 28, 1);
+    }
+    const sh = this.shield;
+    sh.setVisible(!!this.blocking);
+    if (this.blocking) {
+      const a = Math.atan2(this.facing.y, this.facing.x);
+      sh.setPosition(p.x + Math.cos(a) * 12, p.y - 20 + Math.sin(a) * 7).setFlipX(this.facing.x < 0)
+        .setDepth(p.y + (this.facing.y < -0.3 ? -1 : 1));
+    }
+  }
+
+  // ---------- СМЕНА ГЕРОЯ ----------
+  retexture(s, key) {
+    const f = frameOf(key), body = [18, 10, 31, 66];
+    s.setTexture(key, 0).setOrigin(0.5, originY(key)).setScale(1);
+    s.body.setSize(body[0], body[1]).setOffset(body[2] + (f.w - 80) / 2, body[3] + (f.feet - 77.6));
+    s.animLock = 0;
+    s.play(`${key}_idle`);
+  }
+
+  switchHero(id) {
+    if (id === this.heroId || this.dead || this.levelUpOpen || this.dialogue.active || this.leaving || this.dodging) return;
+    if (this.time.now - (this.levelUpClosedAt || 0) < 300) return;   // цифры только что выбирали очки
+    const c = this.companions.find((x) => x.cid === id);
+    if (!c) return;
+    if (c.down) { this.floatText(c.x, c.y - 60, 'Без сознания — сначала подними', '#a898a8', 8); return; }
+    const old = this.heroId, p = this.player;
+    const pFrac = this.st.hp / this.d.maxHp, cFrac = c.hp / c.maxHp;
+    this.charge = null; this.blocking = false;
+    this.retexture(p, id);
+    this.retexture(c, old);
+    c.cid = old;
+    const d = derive(HEROES[old].stats, this.saveData.level);
+    c.maxHp = Math.round(d.maxHp * 0.8); c.hp = Math.max(1, Math.round(c.maxHp * pFrac));
+    c.dmg = d.damage * 0.55; c.speed = d.speed * 1.05; c.cool = WEAPONS[this.weaponFor(old)].cooldown * 2.2;
+    this.heroId = id; this.hero = HEROES[id]; this.saveData.hero = id;
+    this.recalc(false);
+    this.st.hp = Math.max(1, Math.round(this.d.maxHp * cFrac));
+    this.st.stamina = Math.min(this.st.stamina, this.d.maxStamina);
+    if (this.st.raging) p.setTint(0xff6060);
+    [p, c].forEach((s) => this.add.particles(s.x, s.y - 30, 'px', { speed: { min: 20, max: 60 }, lifespan: 400, scale: { start: 1.4, end: 0 },
+      tint: [0xffffff, HEROES[s === p ? id : old].color], blendMode: 'ADD', emitting: false }).setDepth(9000).explode(16));
+    this.sfx('s_click');
+    this.floatText(p.x, p.y - 80, `${this.hero.name}: ${this.weapon.name}`, '#e0c890', 9);
+    save(this.saveData);
   }
 
   // Светящийся шлейф клинка
@@ -471,19 +796,35 @@ export class FieldScene extends Phaser.Scene {
   }
 
   // ---------- УРОН ----------
-  hitEnemy(e, dmg, ang, heavy, byCompanion = false) {
+  hitEnemy(e, dmg, ang, heavy, byCompanion = false, stun = 0) {
     if (!e.active || e.hp <= 0) return;
+    // Солдат закрывается щитом от обычных ударов спереди. Сильный удар и молот пробивают.
+    const facingHit = (Math.cos(ang) > 0) === e.flipX;
+    if (e.T.guard && !heavy && facingHit && e.state !== 'stagger' && Math.random() < e.T.guard) {
+      e.hp -= dmg * 0.15;
+      this.sparks.explode(8, e.x - Math.cos(ang) * 10, e.y - 26);
+      this.sfx('s_metal', { volume: byCompanion ? 0.3 : 0.7 });
+      if (!byCompanion) this.floatText(e.x, e.y - 60, 'блок', '#9ab0d8', 8);
+      if (e.state === 'idle' || e.state === 'chase') { e.state = 'windup'; e.until = this.time.now + 260; e.comboQ = ['thrust']; }
+      return;
+    }
+    // Во время замаха обычный удар не сбивает «стойких» врагов
+    const keepsAttack = e.T.poise && !heavy && e.state === 'windup';
     e.hp -= dmg;
     e.setTintFill(0xffffff);
     this.time.delayedCall(70, () => e.active && e.clearTint());
-    const kb = heavy ? 230 : 130;
-    e.setVelocity(Math.cos(ang) * kb, Math.sin(ang) * kb);
-    e.state = 'stagger'; e.until = this.time.now + (heavy ? 420 : 240);
-    this.oneShot(e, 'hurt', { lock: heavy ? 400 : 220 });
+    if (!keepsAttack) {
+      const kb = heavy ? 230 : 110;
+      e.setVelocity(Math.cos(ang) * kb, Math.sin(ang) * kb);
+      e.state = 'stagger'; e.until = this.time.now + (stun || (heavy ? 480 : 200));
+      e.comboQ = [];
+      this.oneShot(e, 'hurt', { lock: heavy ? 400 : 200 });
+      if (stun) this.floatText(e.x, e.y - 70, 'оглушён', '#e0c890', 8);
+    }
     this.blood.explode(heavy ? 20 : 10, e.x, e.y - 22);
     this.sparks.explode(heavy ? 10 : 5, e.x - Math.cos(ang) * 6, e.y - 24);
     this.sfx('s_hit', { volume: byCompanion ? 0.4 : 0.8 });
-    if (heavy || e.type === 'soldier') this.sfx('s_metal', { volume: 0.4 });
+    if (heavy || e.type === 'soldier' || e.type === 'archer') this.sfx('s_metal', { volume: 0.4 });
     if (e.type === 'wolf' && Math.random() < 0.5) this.sfx('s_yelp', { volume: 0.5 });
     this.floatText(e.x, e.y - 58, Math.round(dmg).toString(), heavy ? '#ffe08a' : '#f0f4ff', heavy ? 11 : 9);
     if (!byCompanion) this.cameras.main.shake(heavy ? 130 : 60, heavy ? 0.007 : 0.003);
@@ -524,6 +865,12 @@ export class FieldScene extends Phaser.Scene {
   hurtPlayer(dmg, from) {
     if (this.dodging || this.dead || this.time.now < this.invuln) return;
     const st = this.st, p = this.player;
+    dmg = Math.max(1, Math.round(dmg));
+    if (from && this.blockCovers(from.x, from.y - 24)) {
+      this.blockedFx(dmg * 2.2, 'блок');
+      if (this.time.now > (this.guardBrokenUntil || 0)) return;
+      dmg = Math.ceil(dmg * 0.5);
+    }
     st.hp -= dmg;
     st.rage = Math.min(100, st.rage + dmg * this.d.rageGain * 2.5);
     this.invuln = this.time.now + 400;
@@ -598,20 +945,35 @@ export class FieldScene extends Phaser.Scene {
       });
 
       let moving = false;
-      if (target) {
-        const reach = c.cid === 'valder' ? 46 : 38;
+      const cw = WEAPONS[this.weaponFor(c.cid)], ranged = cw.kind !== 'melee';
+      if (target && ranged && best < 60) {
+        // стрелок и маг держат дистанцию
+        const a = Phaser.Math.Angle.Between(target.x, target.y, c.x, c.y);
+        c.setVelocity(Math.cos(a) * c.speed, Math.sin(a) * c.speed); c.setFlipX(target.x < c.x); moving = true;
+      } else if (target) {
+        const reach = ranged ? 150 : c.cid === 'valder' ? 46 : 38;
         if (best > reach) { this.physics.moveToObject(c, target, c.speed); moving = true; c.setFlipX(target.x < c.x); }
         else {
           c.setVelocity(0);
           if (time > c.nextHit) {
             c.nextHit = time + c.cool;
             c.setFlipX(target.x < c.x);
-            const w = HEROES[c.cid].weapon;
+            const w = cw;
             const nA = this.anims.get(`${c.texture.key}_attack`)?.frames.length || 5;
             const len = this.oneShot(c, 'attack', { frameRate: Math.max(12, nA / (w.cooldown * 1.2 / 1000)) });
             this.time.delayedCall(len * 0.4, () => {
               if (c.down || !target.active) return;
-              const ang = Phaser.Math.Angle.Between(c.x, c.y, target.x, target.y);
+              const ang = Phaser.Math.Angle.Between(c.x, c.y - 26, target.x, target.y - 22);
+              if (w.kind === 'arrow') {
+                this.sfx('s_throw', { volume: 0.3, rate: 1.4 });
+                this.spawnProjectile({ x: c.x, y: c.y - 26, ang, speed: w.speed, dmg: c.dmg, owner: 'companion', tex: 'arrow', pierce: w.pierce || 1, life: 900 });
+                return;
+              }
+              if (w.kind === 'magic') {
+                const sw = w.fx === 'chain' ? WEAPONS.spark : w;
+                this.castSpell(sw, ang, c.dmg, false, c, 'companion');
+                return;
+              }
               this.swingSmear(c.x, c.y - 26, ang, w.range * RANGE_K, w.arc, false, false, HEROES[c.cid].color);
               this.sfx('s_swing', { volume: 0.35 });
               this.hitEnemy(target, c.dmg * Phaser.Math.FloatBetween(0.8, 1.2), ang, false, true);
@@ -676,55 +1038,117 @@ export class FieldScene extends Phaser.Scene {
           if (!t) { e.state = 'idle'; break; }
           e.target = t;
           e.setFlipX(t.x < e.x);
-          if (best <= e.T.reach) {
-            e.state = 'windup'; e.until = time + e.T.windup; e.setVelocity(0);
-            // Замах: первый кадр удара + красное мигание — подсказка, когда перекатываться
-            e.anims.stop();
-            e.setFrame(meta[e.type].attack[0]);
-            e.setTint(0xff8080);
-            this.tweens.add({ targets: e, x: e.x - (e.flipX ? -3 : 3), duration: e.T.windup * 0.8, ease: 'Sine.out' });
-            if (e.type === 'wolf') this.sfx('s_growl', { volume: 0.55, rate: 1.2 });
-            else this.sfx('s_groan', { volume: 0.45, rate: e.type === 'soldier' ? 0.8 : 1 });
-          } else { this.physics.moveToObject(e, t, e.T.speed); this.loco(e, true); }
+          // лучник держит дистанцию
+          if (e.T.ranged && best < e.T.keep) {
+            const a = Phaser.Math.Angle.Between(t.x, t.y, e.x, e.y);
+            e.setVelocity(Math.cos(a) * e.T.speed, Math.sin(a) * e.T.speed); this.loco(e, true);
+            if (time > (e.nextShotTry || 0)) { e.nextShotTry = time + 1800; if (Math.random() < 0.5) this.startEnemyCombo(e, time, meta); }
+            break;
+          }
+          // волк сначала кружит вокруг жертвы
+          if (e.T.circle && !e.circled && best < 150) {
+            e.circled = true; e.state = 'circle'; e.until = time + Phaser.Math.Between(500, 1000); e.circDir = Math.random() < 0.5 ? 1 : -1;
+            break;
+          }
+          if (best <= e.T.reach) this.startEnemyCombo(e, time, meta);
+          else { this.physics.moveToObject(e, t, e.T.speed); this.loco(e, true); }
+          break;
+        }
+        case 'circle': {
+          const tg = e.target;
+          if (!tg?.active) { e.state = 'idle'; break; }
+          const a = Phaser.Math.Angle.Between(tg.x, tg.y, e.x, e.y) + e.circDir * Math.PI / 2;
+          e.setVelocity(Math.cos(a) * e.T.speed * 0.8, Math.sin(a) * e.T.speed * 0.8);
+          e.setFlipX(tg.x < e.x); this.loco(e, true);
+          if (time > e.until) this.startEnemyCombo(e, time, meta);
           break;
         }
         case 'windup':
           if (time > e.until) {
             e.clearTint();
             const tg = e.target;
-            if (!tg?.active) { e.state = 'idle'; break; }
-            this.oneShot(e, 'attack', { frameRate: 16 });
-            if (e.type === 'wolf') {
-              const a = Phaser.Math.Angle.Between(e.x, e.y, tg.x, tg.y);
-              e.setVelocity(Math.cos(a) * 260, Math.sin(a) * 260);
-              e.state = 'lunge'; e.until = time + 280; e.hitDone = false;
-            } else {
-              this.time.delayedCall(e.type === 'soldier' ? 110 : 70, () => {
-                if (!e.active || e.state === 'stagger') return;
-                const d = Phaser.Math.Distance.Between(e.x, e.y, tg.x, tg.y);
-                this.swingSmear(e.x, e.y - 24, Phaser.Math.Angle.Between(e.x, e.y, tg.x, tg.y), e.T.reach, 1.2, false, false, e.T.smear);
-                if (e.type === 'soldier') this.sfx('s_swing', { volume: 0.5, rate: 0.9 });
-                if (d <= e.T.reach + 10) this.damageTarget(tg, e.T.dmg, e);
-              });
-              e.state = 'recover'; e.until = time + 750;
-            }
+            if (!tg?.active || (tg.down)) { e.state = 'idle'; e.comboQ = []; break; }
+            this.enemyStrike(e, tg, e.comboQ.shift() || 'swipe', time, targets);
           }
           break;
         case 'lunge':
           if (!e.hitDone) {
             targets.forEach((cand) => {
-              if (!e.hitDone && Phaser.Math.Distance.Between(e.x, e.y, cand.x, cand.y) < 28) { e.hitDone = true; this.damageTarget(cand, e.T.dmg, e); }
+              if (!e.hitDone && Phaser.Math.Distance.Between(e.x, e.y, cand.x, cand.y) < 28) { e.hitDone = true; this.damageTarget(cand, e.dmg, e); }
             });
           }
-          if (time > e.until) { e.setVelocity(0); e.state = 'recover'; e.until = time + 750; }
+          if (time > e.until) { e.setVelocity(0); this.afterStrike(e, time, meta); }
           break;
         case 'recover':
           e.setVelocity(e.body.velocity.x * 0.85, e.body.velocity.y * 0.85);
           this.loco(e, false);
-          if (time > e.until) e.state = 'idle';
+          if (time > e.until) { e.state = 'idle'; e.circled = false; }
           break;
       }
     });
+  }
+
+  // Начать серию ударов: выбрать комбинацию, замах с красной подсказкой
+  startEnemyCombo(e, time, meta) {
+    const pat = Phaser.Utils.Array.GetRandom(e.T.combo);
+    e.comboQ = pat.slice();
+    e.dmg = e.T.dmg * enemyDmgMul(this.saveData.level);
+    this.telegraph(e, time, Phaser.Math.Between(e.T.windup[0], e.T.windup[1]), meta);
+    if (e.type === 'wolf') this.sfx('s_growl', { volume: 0.55, rate: 1.2 });
+    else this.sfx('s_groan', { volume: 0.45, rate: e.type === 'hollow' ? 1 : 0.8 });
+  }
+
+  telegraph(e, time, ms, meta) {
+    e.state = 'windup'; e.until = time + ms; e.setVelocity(0);
+    e.anims.stop();
+    e.setFrame(meta[e.type].attack[0]);
+    e.setTint(0xff8080);
+    if (e.target) e.setFlipX(e.target.x < e.x);
+  }
+
+  enemyStrike(e, tg, move, time, targets) {
+    const a = Phaser.Math.Angle.Between(e.x, e.y, tg.x, tg.y);
+    this.oneShot(e, 'attack', { frameRate: 16 });
+    if (move === 'lunge') {
+      e.setVelocity(Math.cos(a) * 260, Math.sin(a) * 260);
+      e.state = 'lunge'; e.until = time + 260; e.hitDone = false;
+      return;
+    }
+    if (move === 'shot') {
+      this.time.delayedCall(180, () => {
+        if (!e.active || e.state === 'stagger' || !tg.active) return;
+        const aa = Phaser.Math.Angle.Between(e.x, e.y - 26, tg.x, tg.y - 24);
+        this.sfx('s_throw', { volume: 0.5, rate: 1.2 });
+        this.spawnProjectile({ x: e.x + Math.cos(aa) * 12, y: e.y - 26, ang: aa, speed: 230, dmg: e.dmg, owner: 'enemy', tex: 'arrow', tint: 0xffb0a0, life: 1300 });
+      });
+      e.state = 'recover'; e.until = time + 400;
+      this.time.delayedCall(10, () => this.afterStrike(e, time));
+      return;
+    }
+    const thrust = move === 'thrust';
+    if (thrust) e.setVelocity(Math.cos(a) * 170, Math.sin(a) * 170);
+    this.time.delayedCall(thrust ? 140 : 90, () => {
+      if (!e.active || e.state === 'stagger') return;
+      const d = Phaser.Math.Distance.Between(e.x, e.y, tg.x, tg.y);
+      const reach = e.T.reach + (thrust ? 16 : 0);
+      this.swingSmear(e.x, e.y - 24, Phaser.Math.Angle.Between(e.x, e.y, tg.x, tg.y), reach, thrust ? 0.6 : 1.2, thrust, e.comboQ.length % 2 === 1, e.T.smear || 0xc8c8e0);
+      if (e.type !== 'hollow') this.sfx('s_swing', { volume: 0.5, rate: thrust ? 0.8 : 0.95 });
+      if (d <= reach + 10) this.damageTarget(tg, e.dmg * (thrust ? 1.3 : 1), e);
+      if (thrust) e.setVelocity(0);
+    });
+    e.state = 'recover'; e.until = time + 300;
+    this.time.delayedCall(thrust ? 200 : 140, () => this.afterStrike(e, this.time.now));
+  }
+
+  // После удара: следующий удар серии (короткий замах) или передышка — окно для контратаки
+  afterStrike(e, time, meta = this.cache.json.get('anims')) {
+    if (!e.active || e.state === 'stagger') return;
+    if (e.comboQ.length && e.target?.active && !e.target.down) {
+      const d = Phaser.Math.Distance.Between(e.x, e.y, e.target.x, e.target.y);
+      if (d < e.T.reach + 40 || e.T.ranged || e.comboQ[0] === 'lunge') { this.telegraph(e, time, e.T.chainGap, meta); return; }
+    }
+    e.comboQ = [];
+    e.state = 'recover'; e.until = time + Phaser.Math.Between(800, 1200);
   }
 
   damageTarget(t, dmg, from) {
@@ -794,6 +1218,11 @@ export class FieldScene extends Phaser.Scene {
       objs.forEach((o) => o.destroy());
       this.recalc(true);
       this.levelUpOpen = false;
+      this.levelUpClosedAt = this.time.now;
+      // новое оружие на этом уровне?
+      const fresh = Object.values(WEAPONS).filter((w) => w.unlock === this.saveData.level);
+      fresh.forEach((w, i) => this.time.delayedCall(600 + i * 1600, () =>
+        this.floatText(this.player.x, this.player.y - 90, `Новое оружие: ${w.name} (${HEROES[w.hero].name}) — X`, '#ffe08a', 9)));
       this.physics.world.resume();
       save(this.saveData);
       this.floatText(this.player.x, this.player.y - 70, 'Сильнее.', '#e0b040', 10);
