@@ -193,6 +193,7 @@ export class FieldScene extends Phaser.Scene {
     for (const s of this.npcs) {
       const n = s.npc;
       if (n.down) { s.setVelocity(0); continue; }
+      if (n.follow) { s.setDepth(s.y); continue; }   // ходит за героем — двигает сама локация
       if (n.wander && time > n.next) {
         n.next = time + Phaser.Math.Between(1500, 4000);
         if (Math.random() < 0.5) { s.setVelocity(0); n.target = null; }
@@ -210,7 +211,7 @@ export class FieldScene extends Phaser.Scene {
 
   buildActors() {
     const sp = this.spawnPoint();
-    this.player = this.makeActor(this.heroId, sp.x, sp.y);
+    this.player = this.makeActor(this.skinOf(this.heroId), sp.x, sp.y);
     this.physics.add.collider(this.player, this.obstacles);
     // Шаги — на кадрах, где нога касается земли
     this.player.on('animationupdate', (anim, frame) => {
@@ -220,7 +221,7 @@ export class FieldScene extends Phaser.Scene {
     });
 
     this.companions = HERO_IDS.filter((id) => id !== this.heroId).map((id, i) => {
-      const s = this.makeActor(id, sp.x - 30 + i * 60, sp.y + 24);
+      const s = this.makeActor(this.skinOf(id), sp.x - 30 + i * 60, sp.y + 24);
       s.cid = id;
       s.side = i === 0 ? -1 : 1;
       const d = derive(HEROES[id].stats, this.saveData.level);
@@ -474,6 +475,13 @@ export class FieldScene extends Phaser.Scene {
 
   get weapon() { return WEAPONS[this.weaponFor(this.heroId)]; }
 
+  // Спрайт героя зависит от оружия: у Вальдера в руках меч, молот или алебарда
+  skinOf(heroId) {
+    if (heroId !== 'valder') return heroId;
+    const w = this.weaponFor('valder');
+    return w === 'warhammer' ? 'valder_hammer' : w === 'halberd' ? 'valder_halberd' : 'valder';
+  }
+
   cycleWeapon(dir) {
     if (this.dead || this.levelUpOpen || this.dialogue?.active) return;
     const list = weaponsOf(this.heroId, this.saveData.level);
@@ -482,6 +490,8 @@ export class FieldScene extends Phaser.Scene {
     this.saveData.weapons = { ...(this.saveData.weapons || {}), [this.heroId]: list[i] };
     this.sfx('s_click');
     this.floatText(this.player.x, this.player.y - 76, WEAPONS[list[i]].name, '#e0c890', 9);
+    const skin = this.skinOf(this.heroId);
+    if (this.player.texture.key !== skin) this.retexture(this.player, skin);
   }
 
   // Замах: держишь кнопку — шкала растёт; отпустил — удар. Полная шкала = сильный удар.
@@ -661,6 +671,9 @@ export class FieldScene extends Phaser.Scene {
         }
         continue;
       }
+      if (pr.owner === 'player' && this.onSwing((tx, ty) => Phaser.Math.Distance.Between(pr.x, pr.y, tx, ty) < 16, pr.ang, pr.heavy)) {
+        this.endProjectile(pr); continue;
+      }
       for (const e of this.enemies.getChildren()) {
         if (pr.hit.has(e) || Phaser.Math.Distance.Between(pr.x, pr.y, e.x, e.y - 22) > 14) continue;
         pr.hit.add(e);
@@ -753,8 +766,8 @@ export class FieldScene extends Phaser.Scene {
     const old = this.heroId, p = this.player;
     const pFrac = this.st.hp / this.d.maxHp, cFrac = c.hp / c.maxHp;
     this.charge = null; this.blocking = false;
-    this.retexture(p, id);
-    this.retexture(c, old);
+    this.retexture(p, this.skinOf(id));
+    this.retexture(c, this.skinOf(old));
     c.cid = old;
     const d = derive(HEROES[old].stats, this.saveData.level);
     c.maxHp = Math.round(d.maxHp * 0.8); c.hp = Math.max(1, Math.round(c.maxHp * pFrac));
@@ -938,52 +951,14 @@ export class FieldScene extends Phaser.Scene {
         this.add.particles(p.x, p.y - 24, 'px', { speed: 40, lifespan: 700, tint: 0x6ff0e0, blendMode: 'ADD', emitting: false }).explode(24);
       }
 
-      let target = null, best = 160;
-      this.enemies.getChildren().forEach((e) => {
-        const d = Phaser.Math.Distance.Between(c.x, c.y, e.x, e.y);
-        if (d < best) { best = d; target = e; }
-      });
-
       let moving = false;
-      const cw = WEAPONS[this.weaponFor(c.cid)], ranged = cw.kind !== 'melee';
-      if (target && ranged && best < 60) {
-        // стрелок и маг держат дистанцию
-        const a = Phaser.Math.Angle.Between(target.x, target.y, c.x, c.y);
-        c.setVelocity(Math.cos(a) * c.speed, Math.sin(a) * c.speed); c.setFlipX(target.x < c.x); moving = true;
-      } else if (target) {
-        const reach = ranged ? 150 : c.cid === 'valder' ? 46 : 38;
-        if (best > reach) { this.physics.moveToObject(c, target, c.speed); moving = true; c.setFlipX(target.x < c.x); }
-        else {
-          c.setVelocity(0);
-          if (time > c.nextHit) {
-            c.nextHit = time + c.cool;
-            c.setFlipX(target.x < c.x);
-            const w = cw;
-            const nA = this.anims.get(`${c.texture.key}_attack`)?.frames.length || 5;
-            const len = this.oneShot(c, 'attack', { frameRate: Math.max(12, nA / (w.cooldown * 1.2 / 1000)) });
-            this.time.delayedCall(len * 0.4, () => {
-              if (c.down || !target.active) return;
-              const ang = Phaser.Math.Angle.Between(c.x, c.y - 26, target.x, target.y - 22);
-              if (w.kind === 'arrow') {
-                this.sfx('s_throw', { volume: 0.3, rate: 1.4 });
-                this.spawnProjectile({ x: c.x, y: c.y - 26, ang, speed: w.speed, dmg: c.dmg, owner: 'companion', tex: 'arrow', pierce: w.pierce || 1, life: 900 });
-                return;
-              }
-              if (w.kind === 'magic') {
-                const sw = w.fx === 'chain' ? WEAPONS.spark : w;
-                this.castSpell(sw, ang, c.dmg, false, c, 'companion');
-                return;
-              }
-              this.swingSmear(c.x, c.y - 26, ang, w.range * RANGE_K, w.arc, false, false, HEROES[c.cid].color);
-              this.sfx('s_swing', { volume: 0.35 });
-              this.hitEnemy(target, c.dmg * Phaser.Math.FloatBetween(0.8, 1.2), ang, false, true);
-            });
-          }
-        }
-      } else {
+      // Спутники не дерутся — бой целиком на герое, за которого играешь.
+      // Во время драки держатся чуть позади, чтобы не мешать.
+      const fight = this.enemies.getChildren().some((e) => Phaser.Math.Distance.Between(e.x, e.y, p.x, p.y) < 220);
+      {
         // Идём за героем; если герой воняет — держимся подальше
-        const keep = stinky ? 90 : 44;
-        const tx = p.x + c.side * keep, ty = p.y + 14;
+        const keep = stinky ? 90 : fight ? 80 : 44;
+        const tx = p.x + c.side * keep, ty = p.y + (fight ? 40 : 14);
         const d = Phaser.Math.Distance.Between(c.x, c.y, tx, ty);
         if (d > 300) c.setPosition(p.x + c.side * 30, p.y + 10);   // застрял — догоняет
         if (d > 14) {
@@ -1004,7 +979,8 @@ export class FieldScene extends Phaser.Scene {
   // ---------- ВРАГИ ----------
   updateEnemies(time) {
     const p = this.player, stinky = time < this.st.stinkUntil;
-    const targets = [p, ...this.companions.filter((c) => !c.down)];
+    // дерётся только герой, за которого играют: враги охотятся только на него
+    const targets = [p];
     const meta = this.cache.json.get('anims');
     this.enemies.getChildren().forEach((e) => {
       if (e.state === 'stagger') { if (time > e.until) e.state = 'idle'; else return; }
@@ -1278,14 +1254,19 @@ export class FieldScene extends Phaser.Scene {
 
   // Фоновая реплика (торговцы, прохожие, спутники): не больше одной за раз,
   // и не поверх реплики героя — иначе текст налезает и ничего не прочитать
+  // Сколько держать фразу на экране: чтобы успеть спокойно прочитать (особенно мат)
+  readMs(str, ms = 0) { return Math.max(ms, Phaser.Math.Clamp(2600 + str.length * 85, 3800, 9000)); }
+
   ambientSay(s, str, color, ms = 2600, dy = -74) {
     if (!s || this.time.now < this.nextBarkAt) return null;
+    ms = this.readMs(str, ms);
     this.nextBarkAt = this.time.now + ms + 300;
     return this.say(s, str, color, ms, dy);
   }
 
   // Реплика над головой (для NPC и самого героя)
   say(s, str, color = '#f0f4ff', ms = 2600, dy = -74) {
+    ms = this.readMs(str, ms);
     if (s === this.player) this.nextBarkAt = Math.max(this.nextBarkAt, this.time.now + ms + 300);
     s.sayText?.destroy();
     const t = txt(this, s.x, s.y + dy, str, 8, color, { origin: 0.5, align: 'center', wrap: 160 }).setDepth(9980);

@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { FORTRESS_DOOR } from '../data/texts.js';
 import { save } from '../systems/save.js';
+import { txt } from '../systems/ui.js';
 import { FieldScene } from './Field.js';
 
 // Цитадель Регента: вид под углом (изометрия), фиолетовая ночь, факелы у дверей.
@@ -8,9 +9,11 @@ import { FieldScene } from './Field.js';
 const WARM = 0xffa040;
 
 // Где стоят враги (клетки сетки i, j)
-const SPAWNS = [
-  ['soldier', 9, 16], ['soldier', 19, 15], ['hollow', 12, 18], ['archer', 15, 21],
-  ['archer', 21, 19], ['soldier', 8, 21],
+// Три волны Серой Роты. Следующая выходит из донжона, когда перебита предыдущая.
+const WAVES = [
+  [['soldier', 9, 16], ['hollow', 12, 18], ['archer', 15, 21], ['soldier', 8, 21]],
+  [['soldier', 14, 14], ['soldier', 16, 15], ['archer', 19, 17], ['archer', 12, 15], ['hollow', 18, 21]],
+  [['soldier', 13, 15], ['soldier', 15, 14], ['soldier', 17, 16], ['archer', 20, 18], ['archer', 11, 16], ['hollow', 16, 20]],
 ];
 
 export class FortressScene extends FieldScene {
@@ -32,12 +35,29 @@ export class FortressScene extends FieldScene {
   }
 
   checkRota() {
-    // Вся Рота перебита — задание выполнено
     const f = this.saveData.flags;
-    if (!f.rotaDone && this.enemies.countActive(true) === 0) {
-      f.rotaDone = true; save(this.saveData);
-      this.floatText(this.player.x, this.player.y - 80, 'Рота перебита. Теперь — дверь.', '#e0b040', 10);
+    if (f.rotaDone || this.waveBusy || this.enemies.countActive(true) > 0) return;
+    if (this.wave < WAVES.length - 1) {
+      // следующая волна: пауза, надпись, враги выходят от двери донжона
+      this.waveBusy = true;
+      this.wave++;
+      this.time.delayedCall(1800, () => {
+        this.announce(`Волна ${this.wave + 1} из ${WAVES.length}`, this.wave === WAVES.length - 1 ? 'Последние. Регент бросил всех.' : 'Из донжона выходят ещё.');
+        this.sfx('s_door'); this.cameras.main.shake(200, 0.004);
+        this.time.delayedCall(1200, () => { this.spawnWave(this.wave); this.waveBusy = false; });
+      });
+      return;
     }
+    // Вся Рота перебита — задание выполнено
+    f.rotaDone = true; save(this.saveData);
+    this.announce('Рота перебита', 'Теперь — дверь донжона.');
+  }
+
+  announce(big, small) {
+    const W = this.scale.width;
+    const t1 = txt(this, W / 2, 70, big, 14, '#e0b040', { origin: 0.5, pixel: true, strokeThickness: 4 }).setScrollFactor(0).setDepth(9800).setAlpha(0);
+    const t2 = txt(this, W / 2, 92, small, 10, '#e8dccc', { origin: 0.5, strokeThickness: 3 }).setScrollFactor(0).setDepth(9800).setAlpha(0);
+    this.tweens.add({ targets: [t1, t2], alpha: 1, duration: 400, hold: 2600, yoyo: true, onComplete: () => { t1.destroy(); t2.destroy(); } });
   }
 
   onEnter() {
@@ -54,7 +74,14 @@ export class FortressScene extends FieldScene {
   onRespawn() { this.clearEnemies(); this.spawnEnemies(); }
 
   spawnEnemies() {
-    SPAWNS.forEach(([type, i, j]) => {
+    // после победы над Ротой в цитадели бродит только небольшой патруль
+    this.wave = 0; this.waveBusy = false;
+    if (this.saveData.flags.rotaDone) { this.spawnWave(0, 2); return; }
+    this.spawnWave(0);
+  }
+
+  spawnWave(n, limit = 99) {
+    WAVES[n].slice(0, limit).forEach(([type, i, j]) => {
       const p = this.iso(i, j);
       this.spawnEnemy(type, p.x, p.y);
     });

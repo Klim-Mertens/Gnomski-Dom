@@ -3,6 +3,8 @@
 const OLD = { w: 96, h: 96, feet: 91.6 };
 export const SPRITE_FRAMES = {
   valder: { w: 122, h: 140, feet: 106 },
+  valder_hammer: { w: 122, h: 140, feet: 106 },
+  valder_halberd: { w: 122, h: 140, feet: 106 },
   hollow: { w: 86, h: 130, feet: 100 },
 };
 export const frameOf = (key) => SPRITE_FRAMES[key] || OLD;

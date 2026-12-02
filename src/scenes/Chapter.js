@@ -25,7 +25,7 @@ export class ChapterScene extends Phaser.Scene {
     this.add.rectangle(0, H - 40, W, 40, 0x000000).setOrigin(0).setDepth(10);
     const title = txt(this, W / 2, 56, ch.title, 14, '#e8dccc', { origin: 0.5, pixel: true, strokeThickness: 4 }).setDepth(11).setAlpha(0);
     this.tweens.add({ targets: title, alpha: 1, duration: 1500, delay: 600 });
-    this.tweens.add({ targets: title, alpha: 0, duration: 1200, delay: 5200 });
+    this.tweens.add({ targets: title, alpha: 0, duration: 1200, delay: 7000 });
     this.caption = txt(this, W / 2, H - 20, '', 10, '#e8dccc', { origin: 0.5, align: 'center', wrap: 440 }).setDepth(11);
     txt(this, W - 8, 13, 'Пробел — пропустить', 8, '#8a7e98', { origin: [1, 0.5] }).setDepth(11);
 
@@ -34,8 +34,10 @@ export class ChapterScene extends Phaser.Scene {
       if (i >= ch.lines.length) return this.finish();
       this.caption.setAlpha(0).setText(ch.lines[i++]);
       this.tweens.add({ targets: this.caption, alpha: 1, duration: 900 });
-      this.tweens.add({ targets: this.caption, alpha: 0, duration: 700, delay: 4300 });
-      this.time.delayedCall(5200, next);
+      // каждая строка висит дольше (≈6 с + по длине), чтобы спокойно дочитать
+      const hold = Math.max(6000, 3000 + ch.lines[i - 1].length * 55);
+      this.tweens.add({ targets: this.caption, alpha: 0, duration: 700, delay: hold });
+      this.time.delayedCall(hold + 900, next);
     };
     this.time.delayedCall(2200, next);
     this.input.keyboard.on('keydown-SPACE', () => this.finish());

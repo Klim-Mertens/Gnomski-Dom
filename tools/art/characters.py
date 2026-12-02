@@ -28,7 +28,7 @@ MAT = {
     # лестницы: 0 самый тёмный ... 4 самый светлый
     "steel_dark": ramp("#16161e", "#262833", "#3b3f4d", "#5a6070", "#8a92a4"),
     "steel": ramp("#22252e", "#3d4250", "#606878", "#8c95a6", "#c6ccd8"),
-    "skin": ramp("#4a2a22", "#7a4a3a", "#a86a50", "#cc8c6c", "#e8b090"),
+    "skin": ramp("#5a3428", "#8a5844", "#b8785c", "#dc9c7a", "#f4c0a0"),
     "skin_dead": ramp("#232822", "#3a4438", "#56624f", "#76846a", "#9aa88a"),
     "hair_blond": ramp("#4a3418", "#7a5a26", "#a8823a", "#d0a850", "#ecd080"),
     "hair_grey": ramp("#3a3a3a", "#5a5a58", "#7e7e7a", "#a6a6a0", "#d0d0c8"),
@@ -38,7 +38,7 @@ MAT = {
     "cloak_brown": ramp("#1e1612", "#30241c", "#463428", "#5e4836", "#7a6048"),
     "tabard_blue": ramp("#0e1a30", "#18294a", "#243e68", "#345a8c", "#4c7cb0"),
     "leather": ramp("#1e130e", "#33221a", "#4c3426", "#684a34", "#8a6648"),
-    "cloth_rag": ramp("#1c1a16", "#2e2b24", "#444034", "#5e5848", "#7a7260"),
+    "cloth_rag": ramp("#2a2420", "#433a30", "#5e5444", "#7c705a", "#9c8e74"),
     "gold": ramp("#4a3010", "#7a5418", "#b08024", "#d8a838", "#f4d470"),
     "blade": ramp("#3a4048", "#6a7480", "#9aa6b4", "#c8d2dc", "#f2f6fa"),
     "wood": ramp("#24160e", "#3a2618", "#523822", "#6c4c30", "#8a6640"),
@@ -176,7 +176,7 @@ class Canvas:
 # ---------------- ПОЗЫ ----------------
 def pose(**kw):
     p = dict(hip=(0, 0), lean=0.0, foot_f=(3, 0), foot_b=(-3, 0), hand_f=(6, -9), hand_b=(-4, -9),
-             weapon=-1.2, cloak=0.0, crouch=0, dead=False, smear=None)
+             weapon=-1.2, cloak=0.0, crouch=0, dead=False, smear=None, loose=False)
     p.update(kw)
     return p
 
@@ -227,7 +227,25 @@ def idle_cycle(n=6):
                  cloak=math.sin(i / n * 2 * math.pi) * 0.05) for i in range(n)]
 
 
+def bow_frames():
+    """Выстрел из лука: вскинуть, натянуть до уха, задержать, выпустить (рука уходит назад, лук дёргается), вернуться."""
+    st = dict(foot_f=(5, 0), foot_b=(-5, 0))
+    return [
+        pose(hand_f=(8, -11), hand_b=(5, -11), **st),
+        pose(hand_f=(11, -13), hand_b=(4, -13), lean=-0.02, **st),
+        pose(hand_f=(12, -13), hand_b=(0, -13), lean=-0.06, **st),
+        pose(hand_f=(12, -13), hand_b=(-4, -13.5), lean=-0.1, **st),
+        pose(hand_f=(12, -13.5), hand_b=(-5, -14), lean=-0.11, **st),
+        pose(hand_f=(13.5, -13), hand_b=(-8, -15), lean=-0.04, loose=True, **st),
+        pose(hand_f=(11, -12.5), hand_b=(-6, -13), lean=0.06, loose=True, **st),
+        pose(hand_f=(9, -11), hand_b=(1, -11), lean=0.03, loose=True, foot_f=(4, 0), foot_b=(-4, 0)),
+        pose(hand_f=(6, -10), lean=0.02),
+    ]
+
+
 def attack_frames(style):
+    if style == "bow":
+        return bow_frames()
     k = _attack_keys(style)
     rest = pose(hand_f=(6, -10), lean=0.02)
     return smooth(k + [rest], {1: (1, k[2]['smear']), 3: (1, None), 4: (1, None)})
@@ -381,7 +399,7 @@ def draw_humanoid(c, spec, p, flip_shadow=True):
     elif wpn == "sword_shield":
         draw_blade(c, hf, p["weapon"], 17, 2.4, "blade", grip=3, guard=4)
     elif wpn == "bow":
-        draw_bow(c, hf, hb)
+        draw_bow(c, hf, hb, p.get("loose", False))
     else:
         draw_blade(c, hf, p["weapon"], 8, 1.8, "blade", grip=2, guard=2)
     c.limb(sh_f, elb_f, limb_w, spec["armor"]); c.limb(elb_f, hf, limb_w - 0.5, spec["armor"])
@@ -391,9 +409,11 @@ def draw_humanoid(c, spec, p, flip_shadow=True):
     return hip
 
 
-def draw_bow(c, hf, hb):
+def draw_bow(c, hf, hb, loose=False):
     """Лук в передней руке, тетива тянется к задней руке."""
     x, y = hf
+    if loose:
+        hb = (x, y)                         # стрела ушла: тетива прямая
     top, bot = (x - 3.5, y - 10), (x - 3.5, y + 10)
     c.limb((x, y), (x - 1, y - 5.5), 1.8, "wood"); c.limb((x - 1, y - 5.5), top, 1.5, "wood")
     c.limb((x, y), (x - 1, y + 5.5), 1.8, "wood"); c.limb((x - 1, y + 5.5), bot, 1.5, "wood")
@@ -467,13 +487,16 @@ def draw_head(c, kind, head, lean, bulk):
         c.ellipse(hx - 1, hy - 0.5, 4.6, 5.2, "hair_grey")
         c.poly([(hx - 5, hy), (hx - 7, hy + 6), (hx - 3, hy + 4), (hx - 4, hy + 8), (hx, hy + 3)], "hair_grey")
         c.ellipse(hx + 1.5, hy + 0.5, 2.4, 3.0, "skin")
-        c.glow(hx + 2, hy - 0.5, "eye_red", 1)
-        c.rect(round(hx + 1), round(hy + 2), 3, 1, "dress_wine")
+        c.glow(hx + 2, hy - 0.5, "eye_white", 1)
+        c.rect(round(hx - 4), round(hy - 4), 8, 1, "dress_wine")             # лента в волосах
+        c.rect(round(hx + 1), round(hy + 2), 2, 1, "dress_wine")
     elif kind == "bald":        # сумасшедший: лысый, выпученные глаза
         c.ellipse(hx + 0.5, hy, 3.4, 4.0, "skin")
-        c.rect(round(hx - 3), round(hy - 1), 2, 3, "hair_grey")
-        c.glow(hx + 2, hy - 1, "eye_white", 2)
-        c.rect(round(hx + 1), round(hy + 2), 3, 2, "cloak_red")             # орущий рот
+        c.rect(round(hx - 3), round(hy - 1), 2, 3, "hair_blond")            # рыжеватые вихры
+        c.rect(round(hx - 2), round(hy - 4), 3, 1, "hair_blond")
+        c.glow(hx + 2, hy - 1, "eye_white", 1)
+        c.rect(round(hx + 1), round(hy + 2), 3, 1, "leather")               # дурацкая улыбка
+        c.rect(round(hx - 1), round(hy + 3), 4, 1, "hair_blond")            # щетина
     elif kind == "helm_open":   # стражник / солдат Серой Роты
         c.ellipse(hx + 0.5, hy, 3.6, 4.4, "steel")
         c.ellipse(hx + 1.5, hy + 1, 2.2, 2.8, "skin")
@@ -529,9 +552,9 @@ HERMIT = dict(armor="cloak_brown", under="leather", legs="cloak_brown", boots="l
 
 MERCHANT = dict(armor="cloak_green", under="leather", legs="leather", boots="leather", cloak="cloak_green",
                 head="cap", weapon="none", bulk=1.2, height=1, skirt="apron")
-MARISHKA = dict(armor="dress_wine", under="dress_wine", legs="cloth_rag", boots="leather", cloak="cloth_rag",
+MARISHKA = dict(armor="dress_wine", under="dress_wine", legs="dress_wine", boots="leather", cloak="cloak_green",
                 head="wild_grey", weapon="none", bulk=0.9, height=2, skirt="dress_wine")
-CRAZY = dict(armor="cloth_rag", under="cloth_rag", legs="cloth_rag", boots="skin", cloak="cloth_rag",
+CRAZY = dict(armor="apron", under="leather", legs="cloak_brown", boots="leather", cloak="cloth_rag",
              head="bald", weapon="none", bulk=0.95, height=1)
 GUARD = dict(armor="steel", under="tabard_blue", legs="cloth_grey", boots="leather", cloak="tabard_blue",
              head="helm_open", weapon="spear", bulk=1.05, height=0)
