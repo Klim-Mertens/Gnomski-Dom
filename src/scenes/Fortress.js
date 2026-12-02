@@ -9,8 +9,8 @@ const WARM = 0xffa040;
 
 // Где стоят враги (клетки сетки i, j)
 const SPAWNS = [
-  ['soldier', 9, 16], ['soldier', 19, 15], ['hollow', 12, 18], ['hollow', 15, 21],
-  ['soldier', 14, 15], ['hollow', 21, 19], ['soldier', 8, 21], ['hollow', 18, 22],
+  ['soldier', 9, 16], ['soldier', 19, 15], ['hollow', 12, 18], ['archer', 15, 21],
+  ['archer', 21, 19], ['soldier', 8, 21],
 ];
 
 export class FortressScene extends FieldScene {

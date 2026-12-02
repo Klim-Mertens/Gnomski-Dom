@@ -86,6 +86,8 @@ export class BottlesScene extends Phaser.Scene {
     this.hint = txt(this, W / 2, H - 12, '', 8, '#a898a8', { origin: 0.5 });
     this.big = txt(this, W / 2, 108, '', 16, '#f0f4ff', { origin: 0.5, bold: true, strokeThickness: 3 }).setDepth(50);
     this.sub = txt(this, W / 2, 124, '', 9, '#e8dccc', { origin: [0.5, 0], align: 'center', wrap: 380 }).setDepth(50);
+    this.step = txt(this, W / 2, 24, '', 9, '#f0f4ff', { origin: [0.5, 0], bold: true, strokeThickness: 2 }).setDepth(50);
+    this.mark = this.add.graphics().setDepth(39);     // подсветка цели
     this.cross = this.add.graphics().setDepth(40);
     this.powerG = this.add.graphics().setDepth(40);
     this.green = this.add.rectangle(0, 0, W, H, 0x6a9a20, 0).setOrigin(0).setDepth(45);
@@ -105,7 +107,24 @@ export class BottlesScene extends Phaser.Scene {
 
     this.input.keyboard.on('keydown-SPACE', () => this.press());
     this.input.on('pointerdown', () => this.press());
-    this.nextBottle();
+    this.showRules();
+  }
+
+  // Правила перед первой бутылкой: что, куда и как кидать
+  showRules() {
+    const W = this.scale.width;
+    this.state = 'rules';
+    const o = [];
+    o.push(this.add.rectangle(W / 2, 132, 380, 186, 0x07040c, 0.9).setStrokeStyle(1, 0xe0b040).setDepth(60));
+    o.push(txt(this, W / 2, 52, 'БУТЫЛКИ В СОСНУ', 12, '#e0b040', { origin: 0.5, bold: true }).setDepth(61));
+    o.push(txt(this, W / 2, 68, 'Отшельник ставит 10 пустых бутылок. Кидай их в сосну справа.\nЦель каждого броска подсвечена золотым кругом: ствол, дупло или белка.',
+      8, '#e8dccc', { origin: [0.5, 0], align: 'center', wrap: 360 }).setDepth(61));
+    o.push(txt(this, W / 2 - 170, 104, '1. ПРИЦЕЛ', 9, '#6ff0e0', { bold: true }).setDepth(61));
+    o.push(txt(this, W / 2 - 170, 116, 'Белый крестик гуляет вокруг цели. Нажми Пробел или кликни,\nкогда он внутри золотого круга.', 8, '#c8bcd0', { wrap: 340 }).setDepth(61));
+    o.push(txt(this, W / 2 - 170, 144, '2. СИЛА', 9, '#6ff0e0', { bold: true }).setDepth(61));
+    o.push(txt(this, W / 2 - 170, 156, 'Слева бегает шкала силы. Жми, когда красная черта в золотой зоне.\nСлабо — бутылка упадёт ниже, сильно — улетит выше. Призрачная\nбутылка показывает, куда она прилетит. Ветер сносит вбок.', 8, '#c8bcd0', { wrap: 340 }).setDepth(61));
+    o.push(txt(this, W / 2, 214, 'Пробел или клик — начать', 9, '#ffe08a', { origin: 0.5, bold: true }).setDepth(61));
+    this.rules = o;
   }
 
   nextBottle() {
@@ -126,14 +145,15 @@ export class BottlesScene extends Phaser.Scene {
 
     if (this.n === STINKY_BOTTLE) return this.stinkyBottle();
     this.state = 'aim';
-    this.hint.setText('Пробел/клик — зафиксировать прицел');
+    this.step.setText('Шаг 1 из 2 — ПРИЦЕЛ: жми, когда крестик в золотом круге');
+    this.hint.setText('Пробел / клик');
     this.aimT = 0;
   }
 
   // Шестая бутылка: сюрприз
   stinkyBottle() {
     this.state = 'cutscene';
-    this.hint.setText('');
+    this.hint.setText(''); this.step.setText('');
     this.tweens.add({ targets: this.inHand, angle: { from: -8, to: 8 }, duration: 70, yoyo: true, repeat: 8 });
     this.time.delayedCall(900, () => {
       this.sub.setText('*хрусь*');
@@ -163,6 +183,12 @@ export class BottlesScene extends Phaser.Scene {
   }
 
   press() {
+    if (this.state === 'rules') {
+      this.rules.forEach((x) => x.destroy());
+      this.sfx('s_click');
+      this.nextBottle();
+      return;
+    }
     if (this.state === 'stinkwait') {
       this.sfx('s_click');
       this.big.setColor('#f0f4ff');
@@ -174,7 +200,8 @@ export class BottlesScene extends Phaser.Scene {
       this.sfx('s_click');
       this.state = 'power';
       this.powerT = 0;
-      this.hint.setText('Пробел/клик — бросить. Лучшая сила — в золотой зоне');
+      this.step.setText('Шаг 2 из 2 — СИЛА: жми, когда черта в золотой зоне');
+      this.hint.setText('Пробел / клик — бросить');
     } else if (this.state === 'power') {
       this.throwBottle(this.power);
     }
@@ -190,9 +217,20 @@ export class BottlesScene extends Phaser.Scene {
     return { x, y: 64, r: 6 };
   }
 
+  landingFor(lock, power) {
+    return { x: lock.x + this.wind * 14, y: lock.y + (IDEAL_POWER - power) * 110 };
+  }
+
   update(time, delta) {
-    this.cross.clear(); this.powerG.clear();
+    this.cross.clear(); this.powerG.clear(); this.mark.clear();
     if (this.target) this.tp = this.targetPoint(time);
+    if (this.tp && (this.state === 'aim' || this.state === 'power')) {
+      // золотой круг вокруг цели и стрелка над ней
+      const pulse = 1 + Math.sin(time / 160) * 0.15;
+      this.mark.lineStyle(2, 0xe0b040, 0.9).strokeCircle(this.tp.x, this.tp.y, (this.tp.r + 3) * pulse);
+      const ay = this.tp.y - this.tp.r - 14 + Math.sin(time / 200) * 2;
+      this.mark.fillStyle(0xe0b040, 1).fillTriangle(this.tp.x - 5, ay - 6, this.tp.x + 5, ay - 6, this.tp.x, ay);
+    }
     if (this.state === 'aim') {
       // Прицел гуляет по фигуре Лиссажу вокруг цели — ловим момент
       this.aimT += delta / 1000;
@@ -208,6 +246,11 @@ export class BottlesScene extends Phaser.Scene {
       this.powerG.fillStyle(0x2a1a44).fillRect(x, y, 8, h);
       this.powerG.fillStyle(0xe0b040, 0.8).fillRect(x, y + h * (1 - IDEAL_POWER - 0.07), 8, h * 0.14);
       this.powerG.fillStyle(0xd8283a).fillRect(x - 3, y + h * (1 - this.power) - 1, 14, 3);
+      // призрак бутылки: куда она прилетит с текущей силой
+      const g = this.landingFor(this.lock, this.power);
+      this.powerG.lineStyle(1, 0xf0f4ff, 0.6).strokeCircle(g.x, g.y, 4);
+      this.powerG.fillStyle(0xf0f4ff, 0.35).fillCircle(g.x, g.y, 3);
+      this.powerG.lineStyle(1, 0xf0f4ff, 0.25).lineBetween(this.lock.x, this.lock.y, g.x, g.y);
     }
   }
 
@@ -220,9 +263,10 @@ export class BottlesScene extends Phaser.Scene {
 
   throwBottle(power) {
     this.state = 'flying';
-    this.hint.setText('');
+    this.hint.setText(''); this.step.setText('');
     // Ошибка силы: недобросил — ниже, перебросил — выше. Плюс снос ветром.
-    const land = { x: this.lock.x + this.wind * 14, y: this.lock.y + (IDEAL_POWER - power) * 110 };
+    const land = this.landingFor(this.lock, power);
+    this.lastPower = power;
     const b = this.inHand; this.inHand = null;
     const start = { x: b.x, y: b.y };
     const peak = Math.min(start.y, land.y) - 70;
@@ -262,6 +306,10 @@ export class BottlesScene extends Phaser.Scene {
     } else {
       this.tweens.add({ targets: b, y: 230, angle: b.angle + 200, duration: 400, ease: 'Quad.in', onComplete: () => b.destroy() });
       this.big.setText('Мимо');
+      // подсказка, что пошло не так
+      const dp = this.lastPower - IDEAL_POWER;
+      this.sub.setText(Math.abs(dp) > 0.09 ? (dp < 0 ? 'Слабо бросил — бутылка ушла ниже. Жми позже.' : 'Слишком сильно — улетела выше. Жми раньше.')
+        : 'Прицел был не в круге или снёс ветер.');
     }
     this.counter.setText(`Бутылка ${this.n}/${TOTAL} · попаданий ${this.hits}`);
     this.time.delayedCall(1100, () => this.nextBottle());

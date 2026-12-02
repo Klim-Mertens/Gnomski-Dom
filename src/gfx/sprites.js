@@ -71,4 +71,23 @@ export function buildFxTextures(scene) {
   g.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
   glow.refresh();
+
+  // Стрела (смотрит вправо): древко, наконечник, оперение
+  const arrow = scene.textures.createCanvas('arrow', 14, 5);
+  ctx = arrow.getContext();
+  ctx.fillStyle = '#120c14'; ctx.fillRect(0, 1, 14, 3);
+  ctx.fillStyle = '#8a6640'; ctx.fillRect(2, 2, 9, 1);
+  ctx.fillStyle = '#e8eef4'; ctx.fillRect(11, 1, 2, 3); ctx.fillRect(13, 2, 1, 1);
+  ctx.fillStyle = '#d8283a'; ctx.fillRect(0, 1, 3, 1); ctx.fillRect(0, 3, 3, 1);
+  arrow.refresh();
+
+  // Щит-капля: сталь по краю, тёмно-красное поле, умбон
+  const shield = scene.textures.createCanvas('shield', 12, 16);
+  ctx = shield.getContext();
+  const sh = ['..########..', '.#aaaaaaaa#.', '#abbbbbbbba#', '#abbbbbbbba#', '#abbbbbbbba#', '#abbbccbbba#', '#abbbccbbba#',
+    '#abbbbbbbba#', '#abbbbbbbba#', '.#abbbbbba#.', '.#abbbbbba#.', '..#abbbba#..', '..#abbbba#..', '...#abba#...', '....#aa#....', '.....##.....'];
+  const col = { '#': '#120c14', a: '#9aa6b4', b: '#7a1c22', c: '#d8a838' };
+  sh.forEach((row, y) => [...row].forEach((ch, x) => { if (col[ch]) { ctx.fillStyle = col[ch]; ctx.fillRect(x, y, 1, 1); } }));
+  ctx.fillStyle = '#c84a40'; ctx.fillRect(2, 2, 2, 5);
+  shield.refresh();
 }

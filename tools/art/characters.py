@@ -235,6 +235,14 @@ def attack_frames(style):
 
 def _attack_keys(style):
     """Замах -> удар (со шлейфом) -> доводка -> возврат."""
+    if style == "bow":       # лук: поднять, натянуть до уха, выстрел, отдача
+        return [
+            pose(hand_f=(9, -12), hand_b=(5, -12), lean=0.0, foot_f=(4, 0), foot_b=(-4, 0)),
+            pose(hand_f=(11, -13), hand_b=(1, -13), lean=-0.05, foot_f=(5, 0), foot_b=(-4, 0)),
+            pose(hand_f=(12, -13), hand_b=(-3, -13), lean=-0.1, foot_f=(5, 0), foot_b=(-5, 0)),
+            pose(hand_f=(12, -13), hand_b=(4, -12), lean=0.08, foot_f=(5, 0), foot_b=(-5, 0)),
+            pose(hand_f=(9, -11), hand_b=(2, -11), lean=0.02, foot_f=(4, 0), foot_b=(-4, 0)),
+        ]
     if style == "heavy":     # двуручник Вальдера: из-за спины широкой дугой
         return [
             pose(hand_f=(-2, -20), hand_b=(-4, -19), weapon=-2.4, lean=-0.15, foot_f=(5, 0), foot_b=(-5, 0), cloak=0.2),
@@ -285,7 +293,7 @@ HERO = {
     "edrik": dict(armor="steel", under="tabard_blue", legs="steel", boots="leather",
                   cloak="tabard_blue", head="blond", weapon="sword_shield", bulk=1.0, height=0),
     "yarka": dict(armor="leather", under="leather", legs="leather", boots="leather",
-                  cloak="cloak_red", head="hood_red", weapon="daggers", bulk=0.85, height=1),
+                  cloak="cloak_red", head="hood_red", weapon="bow", bulk=0.85, height=1),
 }
 
 
@@ -334,6 +342,9 @@ def draw_humanoid(c, spec, p, flip_shadow=True):
         c.rect(hb[0], hb[1] - 2, 2, 2, "gold")
     if spec["weapon"] == "daggers":
         draw_blade(c, hb, p["weapon"] - 0.6, 7, 1.6, "blade", grip=2)
+    if spec["weapon"] == "bow":     # колчан за спиной
+        c.limb((sh_b[0] - 3, sh_b[1] - 3), (sh_b[0] - 1, sh_b[1] + 9), 2.6, "leather")
+        c.rect(round(sh_b[0] - 4), round(sh_b[1] - 5), 3, 2, "hair_grey")
 
     # Торс
     tw = 8 * bulk
@@ -369,6 +380,8 @@ def draw_humanoid(c, spec, p, flip_shadow=True):
         draw_blade(c, hf, p["weapon"], 27, 3.2, "blade", grip=5, guard=6)
     elif wpn == "sword_shield":
         draw_blade(c, hf, p["weapon"], 17, 2.4, "blade", grip=3, guard=4)
+    elif wpn == "bow":
+        draw_bow(c, hf, hb)
     else:
         draw_blade(c, hf, p["weapon"], 8, 1.8, "blade", grip=2, guard=2)
     c.limb(sh_f, elb_f, limb_w, spec["armor"]); c.limb(elb_f, hf, limb_w - 0.5, spec["armor"])
@@ -376,6 +389,18 @@ def draw_humanoid(c, spec, p, flip_shadow=True):
 
 
     return hip
+
+
+def draw_bow(c, hf, hb):
+    """Лук в передней руке, тетива тянется к задней руке."""
+    x, y = hf
+    top, bot = (x - 3.5, y - 10), (x - 3.5, y + 10)
+    c.limb((x, y), (x - 1, y - 5.5), 1.8, "wood"); c.limb((x - 1, y - 5.5), top, 1.5, "wood")
+    c.limb((x, y), (x - 1, y + 5.5), 1.8, "wood"); c.limb((x - 1, y + 5.5), bot, 1.5, "wood")
+    pull = hb if hb[0] < x - 2 else (x - 3.5, y)
+    c.limb(top, pull, 0.7, "hair_grey"); c.limb(pull, bot, 0.7, "hair_grey")
+    if hb[0] < x - 2:                       # стрела на тетиве
+        c.limb(pull, (x + 4, y), 0.8, "wood"); c.rect(round(x + 4), round(y - 0.5), 2, 1, "blade")
 
 
 def draw_blade(c, hand, ang, length, width, mat, grip=3, guard=4):
@@ -464,7 +489,7 @@ def draw_head(c, kind, head, lean, bulk):
 
 def frames_for(name):
     spec = HERO[name]
-    style = {"greatsword": "heavy", "sword_shield": "sword", "daggers": "dagger"}[spec["weapon"]]
+    style = {"greatsword": "heavy", "sword_shield": "sword", "daggers": "dagger", "bow": "bow"}[spec["weapon"]]
     anims = {
         "idle": idle_cycle(), "walk": walk_cycle(), "attack": attack_frames(style),
         "dodge": dodge_frames(), "hurt": hurt_frames(),
@@ -510,6 +535,8 @@ CRAZY = dict(armor="cloth_rag", under="cloth_rag", legs="cloth_rag", boots="skin
              head="bald", weapon="none", bulk=0.95, height=1)
 GUARD = dict(armor="steel", under="tabard_blue", legs="cloth_grey", boots="leather", cloak="tabard_blue",
              head="helm_open", weapon="spear", bulk=1.05, height=0)
+ARCHER = dict(armor="leather", under="cloth_grey", legs="cloth_grey", boots="leather",
+              cloak="cloak_brown", head="helm_open", weapon="bow", bulk=1.0, height=0)
 SOLDIER = dict(armor="steel_dark", under="cloth_grey", legs="cloth_grey", boots="leather",
                cloak="cloth_grey", head="helm_open", weapon="sword_shield", bulk=1.05, height=0)
 
@@ -672,6 +699,8 @@ def build():
         meta[name] = sheet(name, spec, npc_anims(), draw_humanoid_simple)
     _, anims = frames_for("edrik")
     meta["soldier"] = sheet("soldier", SOLDIER, anims, draw_humanoid)
+    _, banims = frames_for("yarka")
+    meta["archer"] = sheet("archer", ARCHER, banims, draw_humanoid)
     with open(os.path.join(OUT, "anims.json"), "w") as f:
         json.dump(meta, f, indent=1)
 
