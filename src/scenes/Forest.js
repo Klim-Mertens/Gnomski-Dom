@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { PHRASES, HERMIT, CAMPFIRE_LINES } from '../data/texts.js';
+import { PHRASES, HERMIT, CAMPFIRE_LINES, POKOY_TALK } from '../data/texts.js';
+import { HEROES } from '../data/heroes.js';
 import { WORLD } from '../gfx/palette.js';
 import { save } from '../systems/save.js';
 import { FieldScene, ORIGIN_Y } from './Field.js';
@@ -40,10 +41,9 @@ export class ForestScene extends FieldScene {
 
   onEnter() {
     if (this.entry !== 'start') return;
-    this.dialogue.show(this.hero.name, [
-      'Рота осталась позади. Теперь мы дезертиры, а лес — наш дом.',
-      'У костра можно отдохнуть (E). На востоке, у тропы, живёт отшельник. А дальше — Остенград.',
-    ]);
+    this.dialogue.show(HEROES.valder.name, POKOY_TALK.valder,
+      () => this.dialogue.show(HEROES.edrik.name, POKOY_TALK.edrik,
+        () => this.dialogue.show(HEROES.yarka.name, POKOY_TALK.yarka)));
   }
 
   onRespawn() { this.rest(); }

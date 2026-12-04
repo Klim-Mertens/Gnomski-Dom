@@ -46,11 +46,11 @@ export const WEAPONS = {
   volley: { hero: 'yarka', unlock: 5, name: 'Лук-тройник', kind: 'arrow', speed: 360, cost: 16, cooldown: 560, dmg: 0.7, spread: 3,
     note: 'три стрелы веером' },
   spark: { hero: 'edrik', unlock: 1, name: 'Искра', kind: 'magic', fx: 'spark', speed: 280, cost: 12, cooldown: 380, dmg: 0.95,
-    note: 'сгусток света' },
+    note: 'сгусток света, поджигает' },
   fireball: { hero: 'edrik', unlock: 3, name: 'Огненный шар', kind: 'magic', fx: 'fire', speed: 210, cost: 22, cooldown: 650, dmg: 1.2, aoe: 46,
-    note: 'взрыв задевает всех рядом' },
+    note: 'взрыв поджигает всех рядом' },
   lightning: { hero: 'edrik', unlock: 5, name: 'Цепная молния', kind: 'magic', fx: 'chain', cost: 24, cooldown: 620, dmg: 1.0, chain: 3, range: 170,
-    note: 'перескакивает на троих' },
+    note: 'перескакивает на троих, поджигает' },
 };
 
 export const weaponsOf = (heroId, level) =>
