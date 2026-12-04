@@ -1,3 +1,5 @@
+import { MATS } from './texts.js';
+
 // План действий: цепочка заданий сюжета. Текущее задание — первое невыполненное.
 // where — в какой локации его делать, target — метка на карте этой локации (см. mapMarkers() у сцен).
 export const QUESTS = [
@@ -9,7 +11,14 @@ export const QUESTS = [
   { id: 'rota', text: 'Перебей Серую Роту в цитадели', where: 'Fortress', target: 'enemies', done: (f) => f.rotaDone },
   { id: 'door', text: 'Постучи в дверь донжона', where: 'Fortress', target: 'door', done: (f) => f.doorKnocked || f.hknightDone },
   { id: 'boss', text: 'Одолей Рыцаря-Пустого у донжона', where: 'Fortress', target: 'door', done: (f) => f.hknightDone },
-  { id: 'end', text: 'Продолжение следует: обустроиться в лесу', where: 'Forest', target: 'campfire', done: () => false },
+  { id: 'gather', text: (f) => 'Хижина: ' + Object.entries(MATS).map(([k, m]) => `${m.name} ${Math.min(m.need, f.mats?.[k] || 0)}/${m.need}`).join(' · '),
+    where: 'Forest', target: 'pickups', done: (f) => f.matsDone },
+  { id: 'build', text: 'Построй хижину на поляне у костра', where: 'Forest', target: 'hut', done: (f) => f.hutBuilt },
+  { id: 'cook', text: 'Приготовь ужин на костре', where: 'Forest', target: 'campfire', done: (f) => f.cooked },
+  { id: 'chop', text: (f) => `Сруби три сухих дерева у хижины на дрова (${f.chop || 0}/3)`, where: 'Forest', target: 'chop', done: (f) => f.hutCrushed },
+  { id: 'truffle', text: 'Сорви светящийся гриб с медвежьей кучи', where: 'Forest', target: 'hut', done: (f) => f.truffleTaken },
+  { id: 'hermit2', text: 'Покажи гриб отшельнику', where: 'Forest', target: 'hermit', done: (f) => f.truffleShown },
+  { id: 'end', text: 'Продолжение следует: Гнилой Лось идёт на запах', where: 'Forest', target: 'hermit', done: () => false },
 ];
 
 export const LOCATIONS = [
@@ -26,6 +35,8 @@ const ROUTE = {
 };
 const LOC_NAME = Object.fromEntries(LOCATIONS.map((l) => [l.key, l.name]));
 
+export const questText = (q, flags) => (typeof q.text === 'function' ? q.text(flags || {}) : q.text);
+
 export function currentQuest(flags) {
   return QUESTS.find((q) => !q.done(flags || {})) || QUESTS[QUESTS.length - 1];
 }
@@ -33,7 +44,8 @@ export function currentQuest(flags) {
 // Куда вести игрока в этой локации: { markerId, text }
 export function guide(sceneKey, flags) {
   const q = currentQuest(flags);
-  if (q.where === sceneKey) return { quest: q, markerId: q.target, text: q.text };
+  const text = questText(q, flags);
+  if (q.where === sceneKey) return { quest: q, markerId: q.target, text };
   const via = ROUTE[sceneKey]?.[q.where];
-  return { quest: q, markerId: via, text: `${q.text} (${LOC_NAME[q.where]})` };
+  return { quest: q, markerId: via, text: `${text} (${LOC_NAME[q.where]})` };
 }

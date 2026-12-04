@@ -63,9 +63,10 @@ export class FieldScene extends Phaser.Scene {
   questGuide() {
     const g = guide(this.scene.key, this.saveData.flags);
     let pt = null;
-    if (g.markerId === 'enemies') {
+    if (g.markerId === 'enemies' || g.markerId === 'pickups') {
       let best = Infinity;
-      this.enemies?.getChildren().forEach((e) => {
+      const list = g.markerId === 'pickups' ? (this.pickups || []).filter((k) => k.active) : this.enemies?.getChildren() || [];
+      list.forEach((e) => {
         const d = Phaser.Math.Distance.Between(e.x, e.y, this.player.x, this.player.y);
         if (d < best) { best = d; pt = { x: e.x, y: e.y - 30 }; }
       });
@@ -340,6 +341,7 @@ export class FieldScene extends Phaser.Scene {
     this.input.on('wheel', (_p, _o, _dx, dy) => this.cycleWeapon(dy > 0 ? 1 : -1));
     this.input.keyboard.on('keydown-SPACE', () => {
       if (this.dialogue.active) return this.dialogue.next();
+      if (this.busy) return;
       this.tryDodge();
     });
     this.input.keyboard.on('keydown-J', (ev) => { if (!ev.repeat) this.startCharge(false); });
@@ -350,7 +352,7 @@ export class FieldScene extends Phaser.Scene {
     this.input.keyboard.on('keydown-R', () => this.tryRage());
     this.input.keyboard.on('keydown-E', () => {
       if (this.dialogue.active) return this.dialogue.next();
-      if (this.nearest && !this.dead && !this.levelUpOpen) this.nearest.action();
+      if (this.nearest && !this.dead && !this.levelUpOpen && !this.busy) this.nearest.action();
     });
     this.facing = new Phaser.Math.Vector2(1, 0);
   }
@@ -422,6 +424,8 @@ export class FieldScene extends Phaser.Scene {
 
   updatePlayer(time, dt) {
     const k = this.keys, p = this.player, st = this.st;
+    // сюжетная сцена или мини-игра прямо в локации: герой стоит
+    if (this.busy) { p.setVelocity(0); if (time > p.animLock) this.loco(p, false); return; }
     this.blocking = (k.block.isDown || k.block2.isDown || this.mouseBlock) && !this.dodging && !this.dialogue.active
       && time > (this.guardBrokenUntil || 0) && st.stamina > 0;
     const regen = this.blocking ? 6 : this.sprinting ? -28 : 26;
@@ -543,6 +547,7 @@ export class FieldScene extends Phaser.Scene {
 
   // Замах: держишь кнопку — шкала растёт; отпустил — удар. Полная шкала = сильный удар.
   startCharge(fromMouse) {
+    if (this.busy) return;
     if (this.dead || this.dodging || this.dialogue.active || this.levelUpOpen || this.leaving || this.cinematic || this.blocking) return;
     if (this.charge) return;
     this.charge = { t0: this.time.now, mouse: fromMouse };

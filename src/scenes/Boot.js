@@ -37,6 +37,9 @@ export class BootScene extends Phaser.Scene {
       // катсцены глав
       'cs2_sky', 'cs2_castle', 'cs2_fog', 'cs2_roofs_far', 'cs2_roofs_near', 'cs2_street',
       'cs3_sky', 'cs3_cliffs', 'cs3_fortress', 'cs3_fog_far', 'cs3_fog_near',
+      // глава IV: хижина, материалы, еда
+      'hut_site', 'hut', 'hut_ruin', 'pile', 'truffle', 'stump',
+      'mat_stick', 'mat_log', 'mat_stone', 'mat_iron', 'mat_cone', 'mat_shroom', 'food_shroom', 'food_hare', 'food_bread',
     ].forEach((k) => this.load.image(k, G + k + '.png'));
     preloadAudio(this);
   }

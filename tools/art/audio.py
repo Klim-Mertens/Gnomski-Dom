@@ -403,6 +403,74 @@ def _wet(L, at, dur=0.18):
     return x * chew * m
 
 
+def sfx_chop():
+    """Топор в дерево: сухой удар, низкий «тук» ствола и треск щепы."""
+    L = int(0.35 * SR); t = np.arange(L) / SR
+    thock = np.sin(2 * np.pi * np.cumsum(180 + 220 * np.exp(-t * 60)) / SR) * np.exp(-t * 22)
+    knock = bp(rng.normal(0, 1, L), 600, 2400) * np.exp(-t * 50)
+    return np.tanh((thock * 0.9 + knock * 0.7 + _crack(L, 0.01, 2500, 7000, 120) * 0.3) * 1.6) * 0.9
+
+
+def sfx_timber():
+    """Дерево падает: долгий скрип и треск, свист кроны, тяжёлый удар о землю."""
+    L = int(2.4 * SR); t = np.arange(L) / SR
+    creak = np.zeros(L)
+    for k in range(5):
+        st = 0.1 + k * 0.22; m = (t > st) & (t < st + 0.25)
+        f = 140 + 60 * k
+        creak[m] += saw(f * (1 + 0.3 * np.sin(2 * np.pi * 9 * (t[m] - st))), t[m]) * np.sin(np.pi * (t[m] - st) / 0.25)
+    creak = bp(creak, 200, 1500) * 0.4
+    swish = bp(rng.normal(0, 1, L), 500, 3000) * np.exp(-((t - 1.3) / 0.3) ** 2) * 0.5
+    T0 = 1.6; tt = np.maximum(t - T0, 0)
+    boom = np.sin(2 * np.pi * np.cumsum(35 + 70 * np.exp(-tt * 20)) / SR) * np.exp(-tt * 5) * (t > T0)
+    crash = lp(rng.normal(0, 1, L), 2500) * np.exp(-tt * 9) * (t > T0) + _crack(L, T0 + 0.01, 1000, 5000, 30) * 0.8
+    return np.tanh((creak + swish + boom * 1.3 + crash * 0.8) * 1.5) * 0.9
+
+
+def sfx_fart():
+    """Медведь сделал своё дело: низкое долгое «пр-р-р» с переливами. Игра 18+."""
+    L = int(1.6 * SR); t = np.arange(L) / SR
+    f = 62 + 18 * np.sin(2 * np.pi * 2.3 * t) + 10 * np.sin(2 * np.pi * 7.1 * t) - 14 * t
+    flap = (np.sin(2 * np.pi * np.cumsum(f) / SR) > 0.2).astype(float)
+    x = lp(flap * (0.6 + 0.4 * rng.random(L)), 900) + lp(rng.normal(0, 1, L), 300) * 0.3
+    e = np.clip(t / 0.05, 0, 1) * np.clip((1.6 - t) / 0.3, 0, 1) * (0.7 + 0.3 * np.sin(2 * np.pi * 1.4 * t))
+    return np.tanh(x * e * 2.0) * 0.9
+
+
+def sfx_plop():
+    """Шлепок кучи на обломки."""
+    L = int(0.5 * SR); t = np.arange(L) / SR
+    return np.tanh((np.sin(2 * np.pi * np.cumsum(90 + 200 * np.exp(-t * 25)) / SR) * np.exp(-t * 10) + _wet(L, 0.01, 0.25) * 1.2) * 1.8) * 0.9
+
+
+def sfx_pickup():
+    """Подобрал предмет: короткий деревянный «тук-тинь»."""
+    L = int(0.25 * SR); t = np.arange(L) / SR
+    return (pluck(523.25, 0.25)[:L] * 1.2 + pluck(784, 0.25)[:L] * 0.8 * (t > 0.06)) * 1.0
+
+
+def sfx_trip():
+    """Гриб с грибами: плывущий хор и звон, всё уезжает вниз и вверх."""
+    L = int(4.0 * SR); t = np.arange(L) / SR
+    out = np.zeros(L)
+    for f0 in (220, 277, 330, 415):
+        f = f0 * (1 + 0.08 * np.sin(2 * np.pi * 0.4 * t + f0))
+        out += np.sin(2 * np.pi * np.cumsum(f) / SR) * 0.2
+    out += sum(np.sin(2 * np.pi * rng.uniform(800, 2400) * t) * np.exp(-((t - d) * 6) ** 2) * 0.15 for d in rng.uniform(0, 4, 10))
+    return reverb(out * np.clip(t / 0.5, 0, 1) * np.clip((4 - t) / 1.0, 0, 1))
+
+
+def sfx_sizzle():
+    """Шкворчание на огне (петля)."""
+    L = int(2.0 * SR); t = np.arange(L) / SR
+    x = hp(rng.normal(0, 1, L), 3000) * (0.4 + 0.6 * (rng.random(L) < 0.02).astype(float).cumsum() % 2)
+    x = bp(rng.normal(0, 1, L), 2500, 9000) * (0.5 + 0.5 * np.abs(np.sin(2 * np.pi * 3 * t + rng.random() * 6)))
+    pops = sum(np.exp(-np.maximum(t - d, 0) * 300) * (t > d) * rng.uniform(0.3, 1) for d in rng.uniform(0, 2, 40))
+    y = x * 0.5 + hp(rng.normal(0, 1, L), 1500) * pops * 0.8
+    fade = int(0.2 * SR); y[:fade] = y[:fade] * np.linspace(0, 1, fade) + y[-fade:] * np.linspace(1, 0, fade)
+    return y[:-fade] * 0.7
+
+
 def sfx_hit_flesh():
     """Удар по телу: глухой удар в грудь + хруст + мокрый шлепок, слегка перегруженный."""
     L = int(0.42 * SR); t = np.arange(L) / SR
@@ -643,7 +711,7 @@ def build():
         for name, fn in music.items():
             write_mp3(fn(), name, quality=5)
     sfx = {"s_swing": sfx_swing, "s_swing_heavy": lambda: sfx_swing(True), "s_hit": sfx_hit_flesh,
-           "s_metal": sfx_hit_metal, "s_hit_heavy": sfx_hit_heavy, "s_gore": sfx_gore, "s_step": sfx_step, "s_dodge": sfx_dodge, "s_glass": sfx_glass,
+           "s_metal": sfx_hit_metal, "s_chop": sfx_chop, "s_timber": sfx_timber, "s_fart": sfx_fart, "s_plop": sfx_plop, "s_pickup": sfx_pickup, "s_trip": sfx_trip, "s_sizzle": sfx_sizzle, "s_hit_heavy": sfx_hit_heavy, "s_gore": sfx_gore, "s_step": sfx_step, "s_dodge": sfx_dodge, "s_glass": sfx_glass,
            "s_splash": sfx_splash, "s_levelup": sfx_levelup, "s_growl": sfx_wolf_growl, "s_yelp": sfx_wolf_yelp,
            "s_groan": sfx_groan, "s_hurt": sfx_hurt, "s_death": sfx_death, "s_click": sfx_click,
            "s_rage": sfx_rage, "s_fire": sfx_fire_loop, "s_heal": sfx_heal, "s_throw": lambda: sfx_swing() * 0.6}
