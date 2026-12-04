@@ -5,6 +5,8 @@ export const SPRITE_FRAMES = {
   valder: { w: 122, h: 140, feet: 106 },
   valder_hammer: { w: 122, h: 140, feet: 106 },
   valder_halberd: { w: 122, h: 140, feet: 106 },
+  yarka: { w: 112, h: 141, feet: 107 },
+  edrik: { w: 113, h: 141, feet: 107 },
   hollow: { w: 86, h: 130, feet: 100 },
 };
 export const frameOf = (key) => SPRITE_FRAMES[key] || OLD;
