@@ -352,7 +352,7 @@ def theme_bottles():
 def sfx_swing(heavy=False):
     L = int((0.32 if heavy else 0.2) * SR); t = np.arange(L) / SR
     x = rng.normal(0, 1, L)
-    sweep = np.linspace(600, 3500 if not heavy else 1800, L)
+    sweep = np.linspace(400, 2600, L) if not heavy else np.linspace(220, 1100, L)
     y = np.zeros(L)
     for k in range(0, L, 512):    # фильтр, бегущий по частотам
         seg = x[k:k + 512]
@@ -360,18 +360,62 @@ def sfx_swing(heavy=False):
     return y * np.sin(np.pi * t / t[-1]) * 0.8
 
 
+def _crack(L, at, f_lo=1800, f_hi=6000, dcy=90):
+    """Хруст кости: пачка коротких сухих щелчков."""
+    t = np.arange(L) / SR; out = np.zeros(L)
+    for k in range(6):
+        st = at + k * rng.uniform(0.004, 0.011)
+        m = t >= st
+        out[m] += bp(rng.normal(0, 1, L), f_lo, f_hi)[m] * np.exp(-(t[m] - st) * dcy) * rng.uniform(0.4, 1)
+    return out
+
+
+def _wet(L, at, dur=0.18):
+    """Мокрый шлепок: низкий шум с «чавкающей» модуляцией."""
+    t = np.arange(L) / SR; m = (t >= at).astype(float)
+    tt = np.maximum(t - at, 0)
+    x = lp(rng.normal(0, 1, L), 900) * np.exp(-tt / dur * 4)
+    chew = 0.6 + 0.4 * np.sin(2 * np.pi * (35 - 20 * tt) * tt)
+    return x * chew * m
+
+
 def sfx_hit_flesh():
-    L = int(0.25 * SR); t = np.arange(L) / SR
-    thump = np.sin(2 * np.pi * np.cumsum(90 + 80 * np.exp(-t * 40)) / SR) * np.exp(-t * 18)
-    squish = lp(rng.normal(0, 1, L), 1500) * np.exp(-t * 25)
-    return thump * 0.8 + squish * 0.6
+    """Удар по телу: глухой удар в грудь + хруст + мокрый шлепок, слегка перегруженный."""
+    L = int(0.42 * SR); t = np.arange(L) / SR
+    thump = np.sin(2 * np.pi * np.cumsum(55 + 120 * np.exp(-t * 35)) / SR) * np.exp(-t * 11)
+    punch = lp(rng.normal(0, 1, L), 2500) * np.exp(-t * 70)
+    y = thump * 1.0 + punch * 0.7 + _crack(L, 0.004) * 0.45 + _wet(L, 0.012) * 0.9
+    return np.tanh(y * 2.2) * 0.9
+
+
+def sfx_hit_heavy():
+    """Сильный удар: всё то же, но ниже, с саб-гулом и ломающимися костями."""
+    L = int(0.8 * SR); t = np.arange(L) / SR
+    boom = np.sin(2 * np.pi * np.cumsum(38 + 140 * np.exp(-t * 22)) / SR) * np.exp(-t * 5)
+    punch = lp(rng.normal(0, 1, L), 1800) * np.exp(-t * 40)
+    y = boom * 1.2 + punch * 0.9 + _crack(L, 0.006, 1200, 5000, 60) * 0.8 + _crack(L, 0.05, 1500, 5500, 80) * 0.5
+    y += _wet(L, 0.02, 0.3) * 1.1
+    return np.tanh(y * 2.6) * 0.95
+
+
+def sfx_gore():
+    """Добивание: тяжёлый мокрый разрыв, хлюп и падение тела."""
+    L = int(1.0 * SR); t = np.arange(L) / SR
+    rip = bp(rng.normal(0, 1, L), 300, 2500) * np.exp(-t * 9) * (0.5 + 0.5 * np.sign(np.sin(2 * np.pi * 60 * t)))
+    y = rip * 0.6 + _wet(L, 0.0, 0.35) * 1.2 + _crack(L, 0.03, 1000, 4000, 50) * 0.6
+    fall = np.sin(2 * np.pi * np.cumsum(45 + 60 * np.exp(-(t - 0.45).clip(0) * 30)) / SR) * np.exp(-(t - 0.45).clip(0) * 14) * (t > 0.45)
+    y += fall * 0.9 + lp(rng.normal(0, 1, L), 500) * np.exp(-(t - 0.45).clip(0) * 18) * (t > 0.45) * 0.6
+    return np.tanh(y * 2.0) * 0.9
 
 
 def sfx_hit_metal():
-    L = int(0.6 * SR); t = np.arange(L) / SR
-    ring = sum(np.sin(2 * np.pi * f * t) * np.exp(-t * dcy) for f, dcy in ((1230, 6), (1870, 8), (2610, 10), (3390, 13)))
-    clank = hp(rng.normal(0, 1, L), 2000) * np.exp(-t * 60)
-    return ring * 0.18 + clank * 0.5
+    """Сталь по стали: тяжёлый лязг, низкий гул доспеха и короткий скрежет."""
+    L = int(0.7 * SR); t = np.arange(L) / SR
+    ring = sum(np.sin(2 * np.pi * f * t) * np.exp(-t * dcy) for f, dcy in ((420, 7), (860, 9), (1330, 11), (2210, 15), (3170, 20)))
+    clank = bp(rng.normal(0, 1, L), 900, 6000) * np.exp(-t * 45)
+    body = np.sin(2 * np.pi * np.cumsum(90 + 60 * np.exp(-t * 30)) / SR) * np.exp(-t * 14)
+    scrape = bp(rng.normal(0, 1, L), 2500, 7000) * (np.sin(2 * np.pi * 70 * t) > 0) * np.exp(-((t - 0.12) / 0.07) ** 2)
+    return np.tanh((ring * 0.25 + clank * 0.8 + body * 0.6 + scrape * 0.25) * 1.8) * 0.9
 
 
 def sfx_step():
@@ -575,7 +619,7 @@ def build():
         for name, fn in music.items():
             write_mp3(fn(), name, quality=5)
     sfx = {"s_swing": sfx_swing, "s_swing_heavy": lambda: sfx_swing(True), "s_hit": sfx_hit_flesh,
-           "s_metal": sfx_hit_metal, "s_step": sfx_step, "s_dodge": sfx_dodge, "s_glass": sfx_glass,
+           "s_metal": sfx_hit_metal, "s_hit_heavy": sfx_hit_heavy, "s_gore": sfx_gore, "s_step": sfx_step, "s_dodge": sfx_dodge, "s_glass": sfx_glass,
            "s_splash": sfx_splash, "s_levelup": sfx_levelup, "s_growl": sfx_wolf_growl, "s_yelp": sfx_wolf_yelp,
            "s_groan": sfx_groan, "s_hurt": sfx_hurt, "s_death": sfx_death, "s_click": sfx_click,
            "s_rage": sfx_rage, "s_fire": sfx_fire_loop, "s_heal": sfx_heal, "s_throw": lambda: sfx_swing() * 0.6}
