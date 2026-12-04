@@ -879,7 +879,7 @@ export class FieldScene extends Phaser.Scene {
     }
     this.blood.explode(heavy ? 20 : 10, e.x, e.y - 22);
     this.sparks.explode(heavy ? 10 : 5, e.x - Math.cos(ang) * 6, e.y - 24);
-    this.sfx('s_hit', { volume: byCompanion ? 0.4 : 0.8 });
+    this.sfx(heavy ? 's_hit_heavy' : 's_hit', { volume: byCompanion ? 0.4 : 0.85, rate: Phaser.Math.FloatBetween(0.9, 1.08) });
     if (heavy || e.type === 'soldier' || e.type === 'archer') this.sfx('s_metal', { volume: 0.4 });
     if (e.type === 'wolf' && Math.random() < 0.5) this.sfx('s_yelp', { volume: 0.5 });
     this.floatText(e.x, e.y - 58, Math.round(dmg).toString(), heavy ? '#ffe08a' : '#f0f4ff', heavy ? 11 : 9);
@@ -954,6 +954,7 @@ export class FieldScene extends Phaser.Scene {
 
   killEnemy(e, ang) {
     this.clearBurn(e);
+    this.sfx('s_gore', { volume: 0.75, rate: Phaser.Math.FloatBetween(0.9, 1.05) });
     const { x, y } = e;
     for (let i = 0; i < 8; i++) {
       const piece = this.add.image(x, y - 20, 'px').setTint(Phaser.Utils.Array.GetRandom([0x6e1020, 0xd8283a, e.type === 'wolf' ? 0x4a4450 : 0x5a5048]))
