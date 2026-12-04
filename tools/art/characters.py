@@ -712,7 +712,7 @@ def build():
     # Вальдер и Пустой в стиле B сделаны скелетным ригом (hero_anim.py, hollow_anim.py) — их не трогаем
     path = os.path.join(OUT, "anims.json")
     meta = json.load(open(path)) if os.path.exists(path) else {}
-    for name in ("edrik", "yarka"):
+    for name in ():  # Эдрик и Ярка — скелетный риг (edrik_anim.py, yarka_anim.py)
         spec, anims = frames_for(name)
         meta[name] = sheet(name, spec, anims, draw_humanoid)
     meta["hermit"] = sheet("hermit", HERMIT, {"idle": idle_cycle(), "walk": idle_cycle()[:1], "attack": idle_cycle()[:1],
