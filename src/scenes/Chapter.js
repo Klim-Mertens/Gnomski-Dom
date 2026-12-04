@@ -5,7 +5,8 @@ import { CHAPTERS } from '../data/texts.js';
 import { buildLandscape } from './Intro.js';
 
 // Катсцена между главами: пейзаж с параллаксом, название главы и пара строк истории.
-const MUSIC = { city: 'm_city', fortress: 'm_fortress' };
+const MUSIC = { city: 'm_city', fortress: 'm_fortress', hut: 'm_forest' };
+const LAND = { hut: 'snow' };
 
 export class ChapterScene extends Phaser.Scene {
   constructor() { super('Chapter'); }
@@ -17,7 +18,7 @@ export class ChapterScene extends Phaser.Scene {
     const W = this.scale.width, H = this.scale.height;
     const ch = CHAPTERS[chapter];
     audio(this.game).music(MUSIC[chapter], this, 2000);
-    this.land = buildLandscape(this, 0, chapter);
+    this.land = buildLandscape(this, 0, LAND[chapter] || chapter);
     this.panT = 0;
     this.cameras.main.fadeIn(1800);
 

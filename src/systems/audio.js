@@ -4,7 +4,7 @@ const MUSIC_VOL = 0.45;
 const SFX_VOL = 0.7;
 const MUTE_KEY = 'gnomski-dom-mute';
 
-export const MUSIC = ['m_title', 'm_forest', 'm_battle', 'm_campfire', 'm_bottles', 'm_city', 'm_bazaar', 'm_fortress'];
+export const MUSIC = ['m_title', 'm_forest', 'm_battle', 'm_campfire', 'm_bottles', 'm_city', 'm_bazaar', 'm_fortress', 'm_boss'];
 export const SFX = ['s_swing', 's_swing_heavy', 's_hit', 's_metal', 's_step', 's_dodge', 's_glass', 's_splash',
   's_levelup', 's_growl', 's_yelp', 's_groan', 's_hurt', 's_death', 's_click', 's_rage', 's_fire', 's_heal', 's_throw', 's_crowd', 's_door', 's_hit_heavy', 's_gore'];
 

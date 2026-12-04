@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { PHRASES, HERMIT, CAMPFIRE_LINES, POKOY_TALK } from '../data/texts.js';
+import { PHRASES, HERMIT, CAMPFIRE_LINES, POKOY_TALK, RETREAT_TALK } from '../data/texts.js';
 import { HEROES } from '../data/heroes.js';
 import { WORLD } from '../gfx/palette.js';
 import { save } from '../systems/save.js';
@@ -40,6 +40,7 @@ export class ForestScene extends FieldScene {
   respawnPoint() { return { x: CAMPFIRE.x + 36, y: CAMPFIRE.y + 30 }; }
 
   onEnter() {
+    if (this.entry === 'retreat') return this.playScript(RETREAT_TALK);
     if (this.entry !== 'start') return;
     this.dialogue.show(HEROES.valder.name, POKOY_TALK.valder,
       () => this.dialogue.show(HEROES.edrik.name, POKOY_TALK.edrik,
