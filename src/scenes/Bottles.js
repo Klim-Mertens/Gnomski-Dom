@@ -2,16 +2,14 @@ import Phaser from 'phaser';
 import { txt } from '../systems/ui.js';
 import { WORLD } from '../gfx/palette.js';
 import { audio } from '../systems/audio.js';
+import { loadTrack, saveTrack, clearTrack, pickAudioFile, decodeInto } from '../systems/customMusic.js';
 import { originY } from '../data/spriteFrames.js';
+import { HAND, GRAVITY, WIND_ACC, MAX_SPEED, treeGeom, squirrelAt, step as flyStep, isHit, simulate } from '../systems/bottlePhysics.js';
 
 // Мини-игра: 10 бутылок в сосну. Точность (прицел) + реакция (сила броска).
 // Шестая бутылка ВСЕГДА трескается в руке и обливает героя вонючей жижей.
 const TOTAL = 10;
 const STINKY_BOTTLE = 6;
-const HAND = { x: 88, y: 200 };   // откуда летит бутылка
-const GRAVITY = 380;              // px/с²
-const WIND_ACC = 45;              // снос ветром, px/с² при силе 1
-const MAX_SPEED = 470;            // самый сильный бросок
 const MAX_PULL = 90;              // насколько тянуть мышь для максимальной силы
 
 const TARGETS = [
@@ -31,6 +29,24 @@ export class BottlesScene extends Phaser.Scene {
 
     this.sfx = (k, o) => audio(this.game).sfx(k, o);
     audio(this.game).music('m_bottles', this, 800);
+    this.useCustomMusic();
+    // L — своя музыка для бутылок (файл с компьютера игрока), Delete — вернуть встроенную
+    // окно выбора файла браузер открывает только прямо в обработчике нажатия, поэтому слушаем окно напрямую
+    const onKey = async (e) => {
+      if (e.code === 'KeyL') {
+        const f = await pickAudioFile();
+        if (!f) return;
+        await saveTrack('m_bottles', f);
+        this.useCustomMusic(true);
+      } else if (e.code === 'Delete') {
+        await clearTrack('m_bottles');
+        audio(this.game).currentKey = null;
+        audio(this.game).music('m_bottles', this, 600);
+        this.flashNote('Встроенная мелодия');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    this.events.once('shutdown', () => window.removeEventListener('keydown', onKey));
 
     // Фон: туманное зелёное небо, три слоя леса (дальние — светлее и в тумане), земля
     const sky = this.add.graphics();
@@ -58,6 +74,8 @@ export class BottlesScene extends Phaser.Scene {
 
     // Мишень: старая сосна с дуплом и веткой
     this.treeX = 340;
+    const G = this.geom = treeGeom(this.treeX);
+    this.simulate = simulate;   // для автотестов
     const tg = this.add.graphics();
     tg.fillStyle(0x2a1c14).fillRect(this.treeX - 11, 30, 22, 178);
     for (let y = 30; y < 208; y += 3) {           // кора: полосы и трещины
@@ -67,14 +85,25 @@ export class BottlesScene extends Phaser.Scene {
     tg.fillStyle(0x4e3624).fillRect(this.treeX - 11, 30, 2, 178);
     tg.fillStyle(0x2a1c14).fillTriangle(this.treeX - 11, 208, this.treeX - 22, 210, this.treeX - 11, 190);
     tg.fillStyle(0x2a1c14).fillTriangle(this.treeX + 11, 208, this.treeX + 20, 210, this.treeX + 11, 192);
-    tg.fillStyle(0x0a0604).fillEllipse(this.treeX + 1, 110, 12, 15); // дупло
-    tg.fillStyle(0x2a1c14).fillRect(this.treeX + 10, 70, 48, 5);   // ветка для белки
-    tg.fillStyle(0x3e2a1c).fillRect(this.treeX + 10, 70, 48, 2);
+    // дупло: ровно та зона, что засчитывается (по высоте ±r)
+    tg.fillStyle(0x1a100a).fillEllipse(G.hollow.x, G.hollow.y, 18, G.hollow.r * 2 + 2);
+    tg.fillStyle(0x050302).fillEllipse(G.hollow.x, G.hollow.y + 1, 13, G.hollow.r * 2 - 3);
+    // ветка для белки — слева, со стороны героя (раньше белка сидела за стволом и попасть было нельзя)
+    tg.fillStyle(0x2a1c14).fillRect(G.branch.x0, G.branch.y0, G.branch.x1 - G.branch.x0, G.branch.y1 - G.branch.y0);
+    tg.fillStyle(0x3e2a1c).fillRect(G.branch.x0, G.branch.y0, G.branch.x1 - G.branch.x0, 2);
+    tg.fillStyle(0x2a1c14).fillTriangle(G.branch.x1, G.branch.y0 - 2, G.branch.x1, G.branch.y1 + 4, G.branch.x1 - 10, G.branch.y0);
     // крона из лиственных «клубков», не закрывает ветку и дупло
     [[-4, 6, 2.6], [-22, 18, 2.0], [16, 16, 2.1], [0, 26, 2.2], [-30, 32, 1.5], [26, 32, 1.4]].forEach(([dx, y, sc]) =>
       this.add.image(this.treeX + dx, y, `bush${Math.abs(dx) % 3}`).setScale(sc).setTint(0x9ac0a0));
-    this.squirrel = this.add.rectangle(this.treeX + 30, 64, 8, 7, 0xa0502a).setVisible(false);
-    this.squirrelTail = this.add.rectangle(this.treeX + 25, 60, 4, 8, 0xc06a3a).setVisible(false);
+    this.squirrel = this.add.container(0, 0).setVisible(false).setDepth(5);
+    this.squirrel.add([
+      this.add.ellipse(-6, -3, 7, 11, 0xc06a3a),            // хвост
+      this.add.ellipse(0, 1, 10, 8, 0xa0502a),              // тело
+      this.add.ellipse(4, -4, 6, 6, 0xa0502a),              // голова
+      this.add.rectangle(5, -5, 1, 1, 0x0a0604),            // глаз
+      this.add.rectangle(3, -8, 2, 2, 0xa0502a),            // ухо
+    ]);
+    this.impact = this.add.graphics().setDepth(41);       // где разбилась последняя бутылка
 
     // Герой и отшельник на пне (ржёт над тобой)
     this.hero = this.add.sprite(70, 238, this.heroId, 0).setOrigin(0.5, originY(this.heroId)).play(`${this.heroId}_idle`);
@@ -119,6 +148,20 @@ export class BottlesScene extends Phaser.Scene {
     this.showRules();
   }
 
+  async useCustomMusic(fresh = false) {
+    const blob = await loadTrack('m_bottles');
+    if (!blob) return;
+    const key = 'custom_m_bottles';
+    const play = () => { if (this.scene.isActive()) { audio(this.game).currentKey = null; audio(this.game).music(key, this, 600); } };
+    if (!fresh && this.game.cache.audio.exists(key)) return play();
+    decodeInto(this.game, key, blob, (ok) => { if (ok) { play(); this.flashNote('Играет твоя музыка'); } else this.flashNote('Не получилось прочитать файл'); });
+  }
+
+  flashNote(t) {
+    const n = txt(this, this.scale.width / 2, this.scale.height - 24, t, 8, '#6ff0e0', { origin: 0.5, strokeThickness: 2 }).setDepth(70);
+    this.tweens.add({ targets: n, alpha: 0, delay: 2200, duration: 600, onComplete: () => n.destroy() });
+  }
+
   // Правила перед первой бутылкой: что, куда и как кидать
   showRules() {
     const W = this.scale.width;
@@ -132,6 +175,7 @@ export class BottlesScene extends Phaser.Scene {
     o.push(txt(this, W / 2 - 176, 116, 'Зажми левую кнопку и тяни мышь назад, влево-вниз: дальше — сильнее.\nПунктир показывает начало полёта. Отпустил — бросок.', 8, '#c8bcd0', { wrap: 352 }).setDepth(61));
     o.push(txt(this, W / 2 - 176, 150, 'КЛАВИАТУРОЙ', 9, '#6ff0e0', { bold: true }).setDepth(61));
     o.push(txt(this, W / 2 - 176, 162, 'W/S или ↑/↓ — угол. Держи Пробел — копится сила, отпусти — бросок.\nБутылку сносит ветер (вверху справа). Попала в цель — засчитано.', 8, '#c8bcd0', { wrap: 352 }).setDepth(61));
+    o.push(txt(this, W / 2, 196, 'L — своя музыка (mp3 с компьютера, только у тебя) · Delete — встроенная', 7, '#8a7e98', { origin: 0.5 }).setDepth(61));
     o.push(txt(this, W / 2, 214, 'Клик или Пробел — начать', 9, '#ffe08a', { origin: 0.5, bold: true }).setDepth(61));
     this.rules = o;
   }
@@ -146,7 +190,7 @@ export class BottlesScene extends Phaser.Scene {
     this.targetLabel.setText(`Цель: ${this.target.name}`);
     this.windLabel.setText(`ветер ${this.wind < 0 ? '←' : '→'} ${Math.round(Math.abs(this.wind) * 10)}`);
     const sq = this.target.type === 'squirrel';
-    this.squirrel.setVisible(sq); this.squirrelTail.setVisible(sq);
+    this.squirrel.setVisible(sq); this.impact.clear();
 
     // Бутылка в руке
     this.inHand?.destroy();
@@ -246,13 +290,12 @@ export class BottlesScene extends Phaser.Scene {
   }
 
   targetPoint(time) {
-    const t = this.target.type;
-    if (t === 'trunk') return { x: this.treeX, y: 150, r: 11 };
-    if (t === 'hollow') return { x: this.treeX + 1, y: 110, r: 8 };
-    // белка бегает по ветке
-    const x = this.treeX + 28 + Math.sin(time / 380) * 16;
-    this.squirrel.x = x; this.squirrelTail.x = x - 5;
-    return { x, y: 64, r: 7 };
+    const G = this.geom, t = this.target.type;
+    if (t === 'trunk') return { x: this.treeX, y: 160, r: 12 };
+    if (t === 'hollow') return { x: G.hollow.x, y: G.hollow.y, r: G.hollow.r };
+    const sq = squirrelAt(G, time);
+    if (!this.sqFalling) this.squirrel.setPosition(sq.x, sq.y).setAngle(0);
+    return sq;
   }
 
   update(time, delta) {
@@ -287,7 +330,7 @@ export class BottlesScene extends Phaser.Scene {
       this.powerG.fillStyle(0x2a1a44).fillRect(x, y, 4, h);
       this.powerG.fillStyle(k01 > 0.85 ? 0xff6030 : 0xe0b040).fillRect(x, y + h * (1 - k01), 4, h * k01);
     }
-    if (this.state === 'flying') this.stepBottle(dt);
+    if (this.state === 'flying') this.stepBottle(dt, time);
   }
 
   // Пунктир начала траектории (дальше — угадывай сам)
@@ -311,61 +354,52 @@ export class BottlesScene extends Phaser.Scene {
     this.sfx('s_throw');
   }
 
-  // Полёт с настоящей физикой: гравитация + ветер, проверка столкновений по пути
-  stepBottle(dt) {
+  // Полёт с настоящей физикой (src/systems/bottlePhysics.js): гравитация + ветер,
+  // шаг дробится, чтобы бутылка не проскакивала дупло и белку на медленном кадре
+  stepBottle(dt, time) {
     const f = this.fly, b = f.b;
-    const sub = 4;
-    for (let i = 0; i < sub; i++) {
-      const st = dt / sub;
-      f.vx += this.wind * WIND_ACC * st; f.vy += GRAVITY * st;
-      const px = b.x;
-      b.x += f.vx * st; b.y += f.vy * st;
-      b.angle += 14 * (st * 60);
-      if (f.crossY === null && px < this.treeX && b.x >= this.treeX) f.crossY = b.y;
-      const r = this.collide(b.x, b.y);
-      if (r) return this.resolve(b, r);
-    }
+    const st = { x: b.x, y: b.y, vx: f.vx, vy: f.vy };
+    const px = st.x;
+    const sq = this.target.type === 'squirrel' ? squirrelAt(this.geom, time) : null;
+    const zone = flyStep(st, Math.min(dt, 0.1), this.wind, this.geom, sq);
+    b.setPosition(st.x, st.y); f.vx = st.vx; f.vy = st.vy;
+    b.angle += 14 * (dt * 60);
+    if (f.crossY === null && px < this.geom.trunk.x0 && st.x >= this.geom.trunk.x0) f.crossY = st.y;
+    if (zone) this.resolve(b, zone);
   }
 
-  collide(x, y) {
-    const T = this.treeX, t = this.target.type;
-    if (t === 'squirrel' && Phaser.Math.Distance.Between(x, y, this.tp.x, this.tp.y) < this.tp.r + 2) return 'hit';
-    if (Phaser.Math.Distance.Between(x, y, T + 1, 110) < 9) return t === 'hollow' ? 'hit' : 'tree';
-    if (x > T - 11 && x < T + 11 && y > 30 && y < 208) return t === 'trunk' ? 'hit' : 'tree';
-    if (x > T + 10 && x < T + 58 && y > 68 && y < 76) return 'tree';      // ветка
-    if (y > 236) return 'ground';
-    if (x > this.scale.width + 10 || x < -10 || y < -80) return 'away';
-    return null;
-  }
-
-  resolve(b, r) {
+  resolve(b, zone) {
     this.state = 'result';
-    const x = b.x, y = b.y;
-    if (r === 'hit') {
+    const x = b.x, y = b.y, t = this.target.type;
+    b.destroy();
+    // крестик там, где бутылка разбилась — видно, куда попал
+    this.impact.clear().lineStyle(2, 0xffe08a, 1).lineBetween(x - 4, y - 4, x + 4, y + 4).lineBetween(x - 4, y + 4, x + 4, y - 4);
+    const where = { trunk: 'в ствол', hollow: 'в дупло', squirrel: 'в белку', branch: 'в ветку', crown: 'в крону' }[zone];
+    if (isHit(t, zone)) {
       this.hits++;
-      b.destroy();
       this.glass.explode(22, x, y);
       this.sfx('s_glass');
       this.cameras.main.shake(100, 0.004);
-      this.big.setText(this.target.type === 'squirrel' ? 'БЕЛКА В АУТЕ!' : 'ПОПАЛ!');
-      if (this.target.type === 'squirrel') this.tweens.add({ targets: [this.squirrel, this.squirrelTail], y: '+=150', angle: 360, duration: 700, ease: 'Quad.in' });
-    } else if (r === 'tree') {
-      b.destroy();
-      this.glass.explode(12, x, y);
-      this.sfx('s_glass', { volume: 0.6 });
-      this.big.setText('Дзынь, но не туда');
-      this.sub.setText(`Цель — ${this.target.name}.`);
+      this.big.setText(t === 'squirrel' ? 'БЕЛКА В АУТЕ!' : t === 'hollow' ? 'ПРЯМО В ДУПЛО!' : 'ПОПАЛ!');
+      this.sub.setText(zone === 'hollow' && t === 'trunk' ? 'Ещё и в дупло. Засчитано.' : '');
+      if (t === 'squirrel') {
+        this.sqFalling = true;
+        this.tweens.add({ targets: this.squirrel, y: '+=150', angle: 360, duration: 700, ease: 'Quad.in',
+          onComplete: () => { this.squirrel.setVisible(false).setAngle(0); this.sqFalling = false; } });
+      }
     } else {
-      if (r === 'ground') { this.glass.explode(8, x, 236); this.sfx('s_glass', { volume: 0.4 }); }
-      b.destroy();
-      this.big.setText('Мимо');
-      const cy = this.fly.crossY;
-      this.sub.setText(cy === null ? 'Не долетела — тяни сильнее.'
-        : cy < this.tp.y ? 'Пролетела выше цели — тяни слабее или ниже.' : 'Прошла ниже цели — тяни сильнее или выше.');
+      if (zone === 'ground') { this.glass.explode(8, x, this.geom.groundY); this.sfx('s_glass', { volume: 0.4 }); }
+      else if (where) { this.glass.explode(12, x, y); this.sfx('s_glass', { volume: 0.6 }); }
+      this.big.setText(where ? `Дзынь — ${where}` : 'Мимо');
+      // подсказка: выше или ниже цели прошла бутылка (по высоте у ствола или в точке удара)
+      const ty = this.tp.y, cy = where ? y : this.fly.crossY;
+      const dir = cy === null ? 'Не долетела — тяни сильнее.'
+        : cy < ty - 4 ? 'Выше цели — тяни слабее или бросай положе.'
+        : cy > ty + 4 ? 'Ниже цели — тяни сильнее или бросай круче.' : 'Почти! Совсем чуть-чуть.';
+      this.sub.setText(`Цель — ${this.target.name}. ${dir}`);
     }
     this.counter.setText(`Бутылка ${this.n}/${TOTAL} · попаданий ${this.hits}`);
-    if (r === 'hit' && this.target.type === 'squirrel') this.time.delayedCall(800, () => { this.squirrel.y = 64; this.squirrelTail.y = 60; this.squirrel.angle = 0; this.squirrelTail.angle = 0; });
-    this.time.delayedCall(r === 'hit' ? 1300 : 2200, () => this.nextBottle());
+    this.time.delayedCall(isHit(t, zone) ? 1500 : 2600, () => this.nextBottle());
   }
 
   finish() {

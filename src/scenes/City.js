@@ -190,6 +190,7 @@ export class CityScene extends FieldScene {
       if (first) {
         this.saveData.flags.crazyDone = true; save(this.saveData);
         // после мужика к герою сама подходит Маришка
+        this.marishkaPending = true;
         this.time.delayedCall(this.readMs(CRAZY.thanks) + 600, () => this.marishkaComes());
       }
     });
@@ -199,11 +200,15 @@ export class CityScene extends FieldScene {
   marishkaComes() {
     if (this.saveData.flags.marishkaDone || this.leaving) return;
     const m = this.marishka;
-    m.npc.wander = 0; m.npc.follow = true; m.npc.speed = 48;
+    m.npc.wander = 0; m.npc.follow = true; m.npc.speed = 90;
+    this.nextBarkAt = 0;
+    this.say(m, 'А ну стой, железный! Разговор есть!', '#ff90c0');
     this.marishkaArrive = () => {
+      this.marishkaArrive = null;
       m.npc.follow = false; m.npc.target = null; m.setVelocity(0);
       m.setFlipX(this.player.x < m.x);
       this.saveData.flags.marishkaDone = true; save(this.saveData);
+      this.walkAfter = this.time.now + 9600 + this.readMs(MARISHKA.regent2) + 800;   // «Иду по базару…» — после Маришки
       this.nextBarkAt = 0;
       this.say(m, MARISHKA.regent, '#ff90c0', 9000, -78);
       this.time.delayedCall(9600, () => { this.say(m, MARISHKA.regent2, '#ff90c0', 0, -78); m.npc.wander = 70; });
@@ -237,19 +242,28 @@ export class CityScene extends FieldScene {
     }
     // Маришка матерится на проходящих
     const dm = Phaser.Math.Distance.Between(p.x, p.y, this.marishka.x, this.marishka.y);
-    if (dm < 90 && time > (this.nextCurse || 0) && !this.dialogue.active) {
+    if (dm < 90 && time > (this.nextCurse || 0) && !this.dialogue.active && !this.marishka.npc.follow && time > (this.walkAfter || 0)) {
       if (this.ambientSay(this.marishka, Phaser.Utils.Array.GetRandom(MARISHKA.curses), '#ff90c0', 3000)) this.nextCurse = time + 7000;
     }
     // Мужик подходит и ходит следом, пока ему не врежут (потом благодарит)
     const c = this.crazy, dc = Phaser.Math.Distance.Between(p.x, p.y, c.x, c.y);
     const f = this.saveData.flags;
-    if (!f.crazyDone && !c.npc.down && f.bazaarDone && !this.dialogue.active) {
-      if (!c.npc.follow && dc < 260) { c.npc.follow = true; c.npc.wander = 0; this.nextCrazy = 0; }
+    // подходит сам, как только герой вышел на базар
+    if (!f.crazyDone && !c.npc.down && !this.dialogue.active) {
+      if (!c.npc.follow && (dc < 260 || this.inPlaza())) {
+        c.npc.follow = true; c.npc.wander = 0; this.nextCrazy = time + 1500;
+        this.nextBarkAt = 0;
+        this.say(c, 'Эй! Эй, ты, с железом! Стой!', '#ffd040');
+      }
       if (c.npc.follow && time > this.nextCrazy && dc < 120) {
         this.nextCrazy = time + 6500;
         this.nextBarkAt = 0;
         this.say(c, Phaser.Utils.Array.GetRandom(CRAZY.beg), '#ffd040');
       }
+    }
+    // старое сохранение: мужик уже побит, а Маришка ещё не подходила
+    if (f.crazyDone && !f.marishkaDone && !this.marishka.npc.follow && !this.marishkaPending && this.inPlaza()) {
+      this.marishkaPending = true; this.time.delayedCall(1500, () => this.marishkaComes());
     }
     // NPC, которые идут за героем (мужик, потом Маришка)
     [c, this.marishka].forEach((n) => {
@@ -257,12 +271,14 @@ export class CityScene extends FieldScene {
       const side = n.x < p.x ? -1 : 1;
       const tx = p.x + side * 30, ty = p.y + 4;
       const dd = Phaser.Math.Distance.Between(n.x, n.y, tx, ty);
-      if (dd > 8) { this.physics.moveTo(n, tx, ty, Math.min(n === c ? 80 : n.npc.speed, dd * 4)); n.setFlipX(tx < n.x); this.loco(n, true); n.npc.target = null; }
-      else { n.setVelocity(0); n.setFlipX(p.x < n.x); this.loco(n, false); if (n === this.marishka) this.marishkaArrive?.(); }
+      // Маришке достаточно оказаться рядом: раньше она «доходила», только если герой стоял
+      if (n === this.marishka && Phaser.Math.Distance.Between(n.x, n.y, p.x, p.y) < 56) { n.setVelocity(0); n.setFlipX(p.x < n.x); this.loco(n, false); this.marishkaArrive?.(); return; }
+      if (dd > 8) { this.physics.moveTo(n, tx, ty, Math.min(n === c ? 100 : n.npc.speed, dd * 4)); n.setFlipX(tx < n.x); this.loco(n, true); n.npc.target = null; }
+      else { n.setVelocity(0); n.setFlipX(p.x < n.x); this.loco(n, false); }
     });
 
     // Иду по базару... — первый заход на площадь, ~30 секунд
-    if (!this.saveData.flags.bazaarDone && !this.bazaarRunning && this.inPlaza() && !this.dialogue.active) this.bazaarWalk();
+    if (!f.bazaarDone && !this.bazaarRunning && f.marishkaDone && this.inPlaza() && !this.dialogue.active && time > (this.walkAfter || 0)) this.bazaarWalk();
   }
 
   bazaarWalk() {

@@ -3,8 +3,8 @@
 export const QUESTS = [
   { id: 'hermit', text: 'Найди отшельника на востоке леса', where: 'Forest', target: 'hermit', done: (f) => f.bottlesDone },
   { id: 'city', text: 'Иди по тропе на восток, в Остенград', where: 'Forest', target: 'toCity', done: (f) => f.seenCity },
-  { id: 'bazaar', text: 'Пройди через базар на площади', where: 'City', target: 'plaza', done: (f) => f.bazaarDone },
   { id: 'crazy', text: 'Мужик на базаре просит пизды — врежь ему', where: 'City', target: 'crazy', done: (f) => f.crazyDone || f.seenFortress },
+  { id: 'bazaar', text: 'Пройди через базар на площади', where: 'City', target: 'plaza', done: (f) => f.bazaarDone || f.seenFortress },
   { id: 'castle', text: 'Поднимись к замку Регента на севере города', where: 'City', target: 'toFortress', done: (f) => f.seenFortress },
   { id: 'rota', text: 'Перебей Серую Роту в цитадели', where: 'Fortress', target: 'enemies', done: (f) => f.rotaDone },
   { id: 'door', text: 'Постучи в дверь донжона', where: 'Fortress', target: 'door', done: (f) => f.doorKnocked },
