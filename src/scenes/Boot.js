@@ -4,7 +4,7 @@ import { preloadAudio, audio } from '../systems/audio.js';
 import { txt } from '../systems/ui.js';
 import { frameOf } from '../data/spriteFrames.js';
 
-export const SPRITES = ['valder', 'valder_hammer', 'valder_halberd', 'edrik', 'yarka', 'hollow', 'wolf', 'hermit', 'merchant', 'marishka', 'crazy', 'guard', 'soldier', 'archer'];
+export const SPRITES = ['valder', 'valder_hammer', 'valder_halberd', 'edrik', 'yarka', 'hollow', 'wolf', 'hermit', 'merchant', 'marishka', 'crazy', 'guard', 'soldier', 'archer', 'hknight', 'bear'];
 export const FRAME = 80;
 const FPS = { idle: 5, walk: 10, attack: 14, dodge: 16, hurt: 8, dead: 1, die: 10 };
 

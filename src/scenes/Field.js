@@ -29,6 +29,10 @@ export const ENEMY_TYPES = {
     guard: 0.45, poise: true, combo: [['slash', 'slash', 'thrust'], ['thrust'], ['slash', 'thrust'], ['slash', 'slash']] },
   archer: { hp: 44, dmg: 6, speed: 40, xp: 22, reach: 220, keep: 130, windup: [650, 950], chainGap: 520, body: [18, 10, 31, 66],
     ranged: true, combo: [['shot'], ['shot', 'shot']] },
+  // Босс главы IV. boss — не отлетает от ударов, windFrame — кадр замаха (меч поднят), slam — удар по земле с волной
+  hknight: { hp: 900, dmg: 13, speed: 36, xp: 220, reach: 70, windup: [650, 1000], chainGap: 460, body: [40, 14, 20, 63], smear: 0x6ff0e0,
+    poise: true, boss: true, windFrame: 4, name: 'Брам, Рыцарь-Пустой',
+    combo: [['slam'], ['slash', 'slash', 'slam'], ['charge', 'slam'], ['slash', 'thrust']] },
 };
 // урон врагов растёт с уровнем отряда: в начале бьют несильно
 const enemyDmgMul = (lvl) => Math.min(1.3, 0.6 + 0.08 * (lvl - 1));
@@ -138,6 +142,23 @@ export class FieldScene extends Phaser.Scene {
     this.physics.add.existing(z, true);
     this.obstacles.add(z);
     return z;
+  }
+
+  // Разговор нескольких: [[кто, реплика], ...]. 'hero' — тот, за кого играют, valder/edrik/yarka — по имени.
+  // Подряд идущие реплики одного говорящего показываются одним окном.
+  playScript(lines, onDone) {
+    const who = (k) => (k === 'hero' ? this.hero.name : HEROES[k]?.name || k);
+    const groups = [];
+    lines.forEach(([k, t]) => {
+      const name = who(k);
+      if (groups.length && groups[groups.length - 1][0] === name) groups[groups.length - 1][1].push(t);
+      else groups.push([name, [t]]);
+    });
+    const step = (i) => {
+      if (i >= groups.length) { onDone?.(); return; }
+      this.dialogue.show(groups[i][0], groups[i][1], () => step(i + 1));
+    };
+    step(0);
   }
 
   leaveTo(sceneKey, data) {
@@ -368,6 +389,7 @@ export class FieldScene extends Phaser.Scene {
     }
     this.updateProjectiles(delta / 1000);
     this.updateBurns(time);
+    this.updateBossBar();
     this.drawPlayerFx(time);
     this.updateProximity();
     this.updateMusic(time);
@@ -390,8 +412,8 @@ export class FieldScene extends Phaser.Scene {
     const fight = this.enemies.getChildren().some((e) => e.state !== 'idle'
       && Phaser.Math.Distance.Between(e.x, e.y, p.x, p.y) < 260);
     let key = this.musicMode;
-    if (fight) { key = 'm_battle'; this.calmSince = time; }
-    else if (this.musicMode !== 'm_battle' || time - this.calmSince > 3500) key = this.calmMusic();
+    if (fight) { key = this.bossBar ? 'm_boss' : 'm_battle'; this.calmSince = time; }
+    else if ((this.musicMode !== 'm_battle' && this.musicMode !== 'm_boss') || time - this.calmSince > 3500) key = this.calmMusic();
     if (key !== this.musicMode) {
       this.musicMode = key;
       audio(this.game).music(key, this, key === 'm_battle' ? 600 : 2000);
@@ -865,12 +887,12 @@ export class FieldScene extends Phaser.Scene {
       return;
     }
     // Во время замаха обычный удар не сбивает «стойких» врагов
-    const keepsAttack = e.T.poise && !heavy && e.state === 'windup';
+    const keepsAttack = (e.T.poise && !heavy && e.state === 'windup') || (e.T.boss && (!heavy || e.state === 'windup' || Math.random() < 0.6));
     e.hp -= dmg;
     e.setTintFill(0xffffff);
     this.time.delayedCall(70, () => e.active && e.clearTint());
     if (!keepsAttack) {
-      const kb = heavy ? 230 : 110;
+      const kb = e.T.boss ? 40 : heavy ? 230 : 110;
       e.setVelocity(Math.cos(ang) * kb, Math.sin(ang) * kb);
       e.state = 'stagger'; e.until = this.time.now + (stun || (heavy ? 480 : 200));
       e.comboQ = [];
@@ -981,7 +1003,9 @@ export class FieldScene extends Phaser.Scene {
     }
 
     this.gainXp(e.T.xp);
+    const killed = e;
     e.destroy();
+    this.onKill?.(killed);
     if (Math.random() < 0.45) this.bark(Phaser.Utils.Array.GetRandom(this.companions.filter((c) => !c.down)), 'kill');
   }
 
@@ -1160,7 +1184,7 @@ export class FieldScene extends Phaser.Scene {
         case 'lunge':
           if (!e.hitDone) {
             targets.forEach((cand) => {
-              if (!e.hitDone && Phaser.Math.Distance.Between(e.x, e.y, cand.x, cand.y) < 28) { e.hitDone = true; this.damageTarget(cand, e.dmg, e); }
+              if (!e.hitDone && Phaser.Math.Distance.Between(e.x, e.y, cand.x, cand.y) < (e.T.boss ? 46 : 28)) { e.hitDone = true; this.damageTarget(cand, e.dmg, e); }
             });
           }
           if (time > e.until) { e.setVelocity(0); this.afterStrike(e, time, meta); }
@@ -1187,14 +1211,22 @@ export class FieldScene extends Phaser.Scene {
   telegraph(e, time, ms, meta) {
     e.state = 'windup'; e.until = time + ms; e.setVelocity(0);
     e.anims.stop();
-    e.setFrame(meta[e.type].attack[0]);
-    e.setTint(0xff8080);
+    e.setFrame(meta[e.type].attack[0] + (e.T.windFrame || 0));
+    // тёмного босса красный оттенок превращает в бурое пятно — ему короткая белая вспышка вместо подсветки
+    if (e.T.boss) { e.setTintFill(0xffffff); this.time.delayedCall(60, () => e.active && e.clearTint()); } else e.setTint(0xff8080);
     if (e.target) e.setFlipX(e.target.x < e.x);
   }
 
   enemyStrike(e, tg, move, time, targets) {
     const a = Phaser.Math.Angle.Between(e.x, e.y, tg.x, tg.y);
-    this.oneShot(e, 'attack', { frameRate: 16 });
+    this.oneShot(e, 'attack', { frameRate: 16, startFrame: e.T.windFrame ? e.T.windFrame + 1 : 0 });
+    if (move === 'slam') return this.bossSlam(e, tg, time);
+    if (move === 'charge') {
+      e.setVelocity(Math.cos(a) * 300, Math.sin(a) * 300);
+      e.state = 'lunge'; e.until = time + 480; e.hitDone = false;
+      this.sfx('s_swing_heavy', { volume: 0.8, rate: 0.7 });
+      return;
+    }
     if (move === 'lunge') {
       e.setVelocity(Math.cos(a) * 260, Math.sin(a) * 260);
       e.state = 'lunge'; e.until = time + 260; e.hitDone = false;
@@ -1224,6 +1256,50 @@ export class FieldScene extends Phaser.Scene {
     });
     e.state = 'recover'; e.until = time + 300;
     this.time.delayedCall(thrust ? 200 : 140, () => this.afterStrike(e, this.time.now));
+  }
+
+  // Удар по земле: меч падает перед боссом, от точки удара расходится волна. Перекат или отойти дальше.
+  bossSlam(e, tg, time) {
+    const dir = tg.x < e.x ? -1 : 1;
+    const x = e.x + dir * 46, y = e.y + 4;
+    e.state = 'recover'; e.until = time + 700;
+    this.time.delayedCall(160, () => {
+      if (!e.active) return;
+      this.sfx('s_hit_heavy', { volume: 1, rate: 0.55 });
+      this.sfx('s_metal', { volume: 0.5, rate: 0.6 });
+      this.cameras.main.shake(260, 0.012);
+      const ring = this.add.ellipse(x, y, 20, 8).setStrokeStyle(3, 0x6ff0e0, 0.9).setDepth(y + 1);
+      this.tweens.add({ targets: ring, scaleX: 8, scaleY: 8, alpha: 0, duration: 420, ease: 'Quad.out', onComplete: () => ring.destroy() });
+      const crack = this.add.ellipse(x, y, 60, 18, 0x0c0a10, 0.6); this.decals.add(crack);
+      this.tweens.add({ targets: crack, alpha: 0, duration: 6000, onComplete: () => crack.destroy() });
+      for (let i = 0; i < 14; i++) {
+        const d = this.add.image(x, y - 4, 'px').setTint(0x5a5048).setScale(Phaser.Math.FloatBetween(1.5, 3)).setDepth(y + 2);
+        const a = Phaser.Math.FloatBetween(Math.PI, Math.PI * 2);
+        this.tweens.add({ targets: d, x: x + Math.cos(a) * 50, y: y + Math.sin(a) * 30, alpha: 0, duration: 500, onComplete: () => d.destroy() });
+      }
+      [this.player].forEach((t) => {
+        const dx = (t.x - x) / 80, dy = (t.y - y) / 32;
+        if (dx * dx + dy * dy < 1) this.damageTarget(t, e.dmg * 1.6, e);
+      });
+    });
+    this.time.delayedCall(300, () => this.afterStrike(e, this.time.now));
+  }
+
+  // Полоса здоровья босса внизу экрана
+  showBossBar(e) {
+    const W = this.scale.width, H = this.scale.height;
+    this.bossBar?.forEach((o) => o.destroy());
+    const bg = this.add.rectangle(W / 2, H - 22, 262, 8, 0x0c0810).setStrokeStyle(1, 0x5a4a68).setScrollFactor(0).setDepth(9500);
+    const fill = this.add.rectangle(W / 2 - 130, H - 22, 260, 6, 0xb02030).setOrigin(0, 0.5).setScrollFactor(0).setDepth(9501);
+    const name = txt(this, W / 2, H - 34, e.T.name, 9, '#e8dccc', { origin: 0.5, strokeThickness: 3 }).setScrollFactor(0).setDepth(9501);
+    this.bossBar = [bg, fill, name]; this.bossRef = e;
+  }
+
+  updateBossBar() {
+    if (!this.bossBar) return;
+    const e = this.bossRef;
+    if (!e || !e.active || e.hp <= 0) { this.bossBar.forEach((o) => o.destroy()); this.bossBar = null; return; }
+    this.bossBar[1].width = 260 * Phaser.Math.Clamp(e.hp / e.maxHp, 0, 1);
   }
 
   // После удара: следующий удар серии (короткий замах) или передышка — окно для контратаки

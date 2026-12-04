@@ -348,6 +348,30 @@ def theme_bottles():
     return tr.render(0.18)
 
 
+def theme_boss():
+    """Босс: до минор, 92 BPM. Хор, тайко, тяжёлый бас квинтами, медленная скорбная мелодия (своя)."""
+    tr = Track(92, 16)
+    prog = [("C2", [0, 3, 7]), ("Ab1", [0, 4, 7]), ("F1", [0, 3, 7]), ("G1", [0, 4, 7])]
+    for bar in range(16):
+        root, iv = prog[(bar // 2) % 4]; r = n(root)
+        b0 = bar * 4
+        tr.chord(choir, b0, 4, [r + 24 + i for i in iv] + [r + 36], 0.9)
+        for k, (bt, v) in enumerate([(0, 1.0), (1.5, 0.6), (2, 0.85), (3, 0.5), (3.5, 0.7)]):
+            tr.add(b0 + bt, taiko(), v)
+        for k in range(8):
+            tr.note(bass, b0 + k * 0.5, 0.45, r + 12 + (7 if k % 4 == 3 else 0), 0.9)
+        if bar >= 4:
+            tr.add(b0 + 1, snare(0.3), 0.6); tr.add(b0 + 3, snare(0.3), 0.7)
+    mel = [(16, "G4", 2), (18, "Ab4", 1), (19, "G4", 1), (20, "Eb4", 3), (23, "D4", 1), (24, "C4", 2), (26, "D4", 1), (27, "Eb4", 1),
+           (28, "F4", 3), (31, "G4", 1), (32, "Ab4", 2), (34, "Bb4", 1), (35, "C5", 1), (36, "B4", 4), (40, "C5", 2), (42, "Bb4", 1),
+           (43, "Ab4", 1), (44, "G4", 3), (47, "F4", 1), (48, "Eb4", 2), (50, "D4", 1), (51, "Eb4", 1), (52, "C4", 4),
+           (56, "G4", 1), (57, "Ab4", 1), (58, "B4", 2), (60, "C5", 4)]
+    for b, name, d in mel:
+        tr.note(lead, b, d * 0.95, n(name), 0.9, duty=0.5)
+        tr.note(choir, b, d, n(name) - 12, 0.5)
+    return tr.render(0.25)
+
+
 # ---------------- ЗВУКИ ----------------
 def sfx_swing(heavy=False):
     L = int((0.32 if heavy else 0.2) * SR); t = np.arange(L) / SR
@@ -607,7 +631,7 @@ def sfx_door():
 def build():
     music = {"m_title": theme_title, "m_forest": theme_forest, "m_battle": theme_battle,
              "m_campfire": theme_campfire, "m_bottles": theme_bottles,
-             "m_city": theme_city, "m_bazaar": theme_bazaar, "m_fortress": theme_fortress}
+             "m_city": theme_city, "m_boss": theme_boss, "m_bazaar": theme_bazaar, "m_fortress": theme_fortress}
     import sys
     only = next((a.split("=", 1)[1].split(",") for a in sys.argv if a.startswith("--only=")), None)
     if only:   # перегенерировать только указанные файлы

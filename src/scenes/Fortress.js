@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { FORTRESS_DOOR } from '../data/texts.js';
+import { FORTRESS_DOOR, KNIGHT_SCENE } from '../data/texts.js';
 import { save } from '../systems/save.js';
 import { txt } from '../systems/ui.js';
 import { FieldScene } from './Field.js';
@@ -36,7 +36,7 @@ export class FortressScene extends FieldScene {
 
   checkRota() {
     const f = this.saveData.flags;
-    if (f.rotaDone || this.waveBusy || this.enemies.countActive(true) > 0) return;
+    if (f.rotaDone || this.waveBusy || this.bossFight || this.enemies.countActive(true) > 0) return;
     if (this.wave < WAVES.length - 1) {
       // следующая волна: пауза, надпись, враги выходят от двери донжона
       this.waveBusy = true;
@@ -71,7 +71,7 @@ export class FortressScene extends FieldScene {
     }
   }
 
-  onRespawn() { this.clearEnemies(); this.spawnEnemies(); }
+  onRespawn() { this.clearEnemies(); this.bossFight = false; this.boss = null; this.spawnEnemies(); }
 
   spawnEnemies() {
     // после победы над Ротой в цитадели бродит только небольшой патруль
@@ -143,17 +143,61 @@ export class FortressScene extends FieldScene {
 
     // Дверь донжона заперта
     const [dx, dy] = L.door;
-    this.addInteractable(dx, dy, 40, '[E] дверь', '#d0a0ff', () => {
-      this.sfx('s_door');
-      this.cameras.main.shake(120, 0.004);
-      if (this.saveData.flags.rotaDone && !this.saveData.flags.doorKnocked) { this.saveData.flags.doorKnocked = true; save(this.saveData); }
-      this.dialogue.show(FORTRESS_DOOR.name, this.saveData.flags.rotaDone ? FORTRESS_DOOR.after : FORTRESS_DOOR.locked);
-    }, -50);
+    this.addInteractable(dx, dy, 40, '[E] дверь', '#d0a0ff', () => this.knock(), -50);
 
     // Мост на юг — назад в город
     const [ex, ey] = L.exit;
     this.addExit(ex - 50, ey - 4, 100, 40, () => this.leaveTo('City', { entry: 'fortress' }));
     this.addInteractable(ex, ey - 16, 50, '↓ Остенград', '#e0b040', () => {}, -40);
+  }
+
+  // Стук в дверь. После Роты — Регент выпускает Брама (босс главы IV).
+  knock() {
+    const f = this.saveData.flags;
+    if (this.bossFight) return;
+    this.sfx('s_door');
+    this.cameras.main.shake(120, 0.004);
+    if (f.hknightDone) return this.dialogue.show(FORTRESS_DOOR.name, FORTRESS_DOOR.gone);
+    if (!f.rotaDone) return this.dialogue.show(FORTRESS_DOOR.name, FORTRESS_DOOR.locked);
+    if (!f.doorKnocked) { f.doorKnocked = true; save(this.saveData); }
+    this.dialogue.show(FORTRESS_DOOR.name, FORTRESS_DOOR.after, () => this.startKnight());
+  }
+
+  startKnight() {
+    const [dx, dy] = this.L.door;
+    this.clearEnemies();
+    this.bossFight = true;
+    // голос с балкона: над дверью мерцает свет, а потом дверь вышибают изнутри
+    const balcony = this.add.image(dx, dy - 120, 'glow').setTint(0xffe0a0).setScale(1.4).setAlpha(0).setBlendMode('ADD').setDepth(9000);
+    this.tweens.add({ targets: balcony, alpha: 0.8, duration: 800 });
+    this.cameras.main.stopFollow();
+    this.cameras.main.pan(dx, dy - 40, 900, 'Sine.easeInOut');
+    this.time.delayedCall(1000, () => this.playScript(KNIGHT_SCENE.before.slice(0, 4), () => {
+      this.tweens.add({ targets: balcony, alpha: 0, duration: 600, onComplete: () => balcony.destroy() });
+      this.sfx('s_door', { volume: 1, rate: 0.7 }); this.sfx('s_hit_heavy', { volume: 0.8, rate: 0.5 });
+      this.cameras.main.shake(500, 0.014);
+      const e = this.spawnEnemy('hknight', dx, dy + 30);
+      e.hp = e.maxHp = 700 + this.saveData.level * 30;
+      e.setAlpha(0); this.tweens.add({ targets: e, alpha: 1, duration: 500 });
+      this.boss = e;
+      this.time.delayedCall(700, () => this.playScript(KNIGHT_SCENE.before.slice(4), () => {
+        this.showBossBar(e);
+        this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
+        e.state = 'chase'; e.target = this.player;
+      }));
+    }));
+  }
+
+  onKill(e) {
+    if (e.type !== 'hknight') return;
+    const f = this.saveData.flags;
+    f.hknightDone = true; save(this.saveData);
+    this.cameras.main.flash(600, 200, 255, 240);
+    this.time.delayedCall(1800, () => this.playScript(KNIGHT_SCENE.after, () => {
+      this.sfx('s_door', { volume: 1, rate: 0.6 });
+      this.cameras.main.shake(400, 0.008);
+      this.leaveTo('Chapter', { chapter: 'hut', next: 'Forest', entry: 'retreat' });
+    }));
   }
 
   buildAtmosphere() {

@@ -7,8 +7,9 @@ export const QUESTS = [
   { id: 'bazaar', text: 'Пройди через базар на площади', where: 'City', target: 'plaza', done: (f) => f.bazaarDone || f.seenFortress },
   { id: 'castle', text: 'Поднимись к замку Регента на севере города', where: 'City', target: 'toFortress', done: (f) => f.seenFortress },
   { id: 'rota', text: 'Перебей Серую Роту в цитадели', where: 'Fortress', target: 'enemies', done: (f) => f.rotaDone },
-  { id: 'door', text: 'Постучи в дверь донжона', where: 'Fortress', target: 'door', done: (f) => f.doorKnocked },
-  { id: 'end', text: 'Продолжение следует: Регент ждёт за дверью', where: 'Fortress', target: 'door', done: () => false },
+  { id: 'door', text: 'Постучи в дверь донжона', where: 'Fortress', target: 'door', done: (f) => f.doorKnocked || f.hknightDone },
+  { id: 'boss', text: 'Одолей Рыцаря-Пустого у донжона', where: 'Fortress', target: 'door', done: (f) => f.hknightDone },
+  { id: 'end', text: 'Продолжение следует: обустроиться в лесу', where: 'Forest', target: 'campfire', done: () => false },
 ];
 
 export const LOCATIONS = [
