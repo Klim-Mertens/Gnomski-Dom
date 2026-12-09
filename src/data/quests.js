@@ -9,7 +9,9 @@ export const QUESTS = [
   { id: 'rota', text: 'Перебей Серую Роту в цитадели', where: 'Fortress', target: 'enemies', done: (f) => f.rotaDone },
   { id: 'door', text: 'Постучи в дверь донжона', where: 'Fortress', target: 'door', done: (f) => f.doorKnocked || f.hknightDone },
   { id: 'boss', text: 'Одолей Рыцаря-Пустого у донжона', where: 'Fortress', target: 'door', done: (f) => f.hknightDone },
-  { id: 'end', text: 'Продолжение следует: обустроиться в лесу', where: 'Forest', target: 'campfire', done: () => false },
+  { id: 'cellar', text: 'Остенград: мастер Гурьян ищет работников в подвал', where: 'City', target: 'master', done: (f) => f.cellarDone },
+  { id: 'snow', text: 'Пройди Белое поле к северу от костра — к истоку Гнили', where: 'Forest', target: 'toSnow', done: (f) => f.snowDone },
+  { id: 'end', text: 'Продолжение следует', where: 'Forest', target: 'campfire', done: () => false },
 ];
 
 export const LOCATIONS = [

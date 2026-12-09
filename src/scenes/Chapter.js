@@ -5,8 +5,8 @@ import { CHAPTERS } from '../data/texts.js';
 import { buildLandscape } from './Intro.js';
 
 // Катсцена между главами: пейзаж с параллаксом, название главы и пара строк истории.
-const MUSIC = { city: 'm_city', fortress: 'm_fortress', hut: 'm_forest' };
-const LAND = { hut: 'snow' };
+const MUSIC = { city: 'm_city', fortress: 'm_fortress', hut: 'm_forest', cellar: 'm_city', snow: 'm_snow' };
+const LAND = { hut: 'snow', cellar: 'city', snow: 'snow' };
 
 export class ChapterScene extends Phaser.Scene {
   constructor() { super('Chapter'); }

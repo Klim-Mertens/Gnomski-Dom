@@ -628,10 +628,119 @@ def sfx_door():
     return out / (np.abs(out).max() + 1e-9) * 0.9
 
 
+# ---------------- ГЛАВА V–VI: ПОДВАЛ И СНЕЖНОЕ ПОЛЕ ----------------
+CELLAR_BPM = 124
+CELLAR_BARS = 36
+
+
+def theme_cellar():
+    """Шкатулка-играйка мастера: бодрый фанк ля минор, 124 BPM, ~70 c (под уборку).
+    Два такта вступления (только хэт и бочка), дальше бас, клавиши, свой лид. Без петли — играет один раз."""
+    tr = Track(CELLAR_BPM, CELLAR_BARS)
+    prog = [("A2", [0, 3, 7, 10]), ("A2", [0, 3, 7, 10]), ("F2", [0, 4, 7, 11]), ("G2", [0, 4, 7, 10])]
+    for bar in range(CELLAR_BARS):
+        b0 = bar * 4
+        root, iv = prog[bar % 4]; r = n(root)
+        for k in range(4):
+            tr.add(b0 + k, kick(0.3), 0.7)
+        for k in range(8):
+            tr.add(b0 + k * 0.5 + 0.0, hat(0.05), 0.45 if k % 2 else 0.25)
+        if bar < 2:
+            continue
+        tr.add(b0 + 1, snare(0.2), 0.6); tr.add(b0 + 3, snare(0.2), 0.6)
+        tr.add(b0 + 3.75, snare(0.08), 0.15)
+        # бас: октавы с синкопой
+        for bt, m, d in ((0, 0, .4), (.75, 12, .2), (1.5, 0, .3), (2, 7, .3), (2.5, 12, .2), (3, 10, .3), (3.5, 7, .3)):
+            tr.note(bass, b0 + bt, d, r + m, 0.8)
+        # клавиши: стабы на слабые доли
+        for bt in (0.5, 1.5, 2.75, 3.5):
+            tr.chord(lambda f, dur: lead(f, dur, 0.5), b0 + bt, 0.2, [r + 12 + i for i in iv[1:]], 0.4)
+    phr_a = [(0, 76, .5), (.5, 79, .5), (1, 81, .75), (2, 79, .25), (2.5, 76, .5), (3, 74, .5), (4, 76, 1), (5.5, 72, .5),
+             (6, 74, .5), (6.5, 76, .5), (7, 69, 1)]
+    phr_b = [(0, 81, .5), (.5, 84, .5), (1, 83, .5), (1.5, 81, .5), (2, 79, 1), (3.5, 77, .5), (4, 76, .5), (4.5, 77, .5),
+             (5, 79, 1), (6.5, 76, .5), (7, 81, 1)]
+    for start in range(8, CELLAR_BARS * 4 - 8, 16):
+        for off, ph in ((0, phr_a), (8, phr_b)):
+            for bt, m, d in ph:
+                tr.note(lead, start + off + bt, d, m, 0.7, duty=0.25)
+    return tr.render(0.15)
+
+
+def theme_snow():
+    """Белое поле: ми минор, 64 BPM. Холодный хор, редкие «колокольчики», ветер. Пусто и страшно."""
+    tr = Track(64, 16)
+    prog = ["E3", "C3", "A2", "B2"]
+    for bar in range(16):
+        r = n(prog[(bar // 2) % 4])
+        tr.chord(choir, bar * 4, 4.3, [r + 12, r + 19, r + 24], 0.45)
+        tr.note(pad, bar * 4, 4.3, r, 0.35)
+        for k, m in enumerate((r + 31, r + 36, r + 34)):
+            if (bar + k) % 3 == 0:
+                tr.note(lambda f, dur: tri_note(f, dur) * np.exp(-np.linspace(0, 5, int(dur * SR))), bar * 4 + k * 1.33, 2.5, m, 0.35)
+    L = tr.len
+    tr.buf[:L] += bp(rng.normal(0, 1, L), 300, 1200) * (0.5 + 0.5 * np.sin(np.linspace(0, 9 * np.pi, L))) * 0.05
+    return tr.render(0.6)
+
+
+def sfx_snow_step():
+    """Хруст снега под ногой."""
+    L = int(0.16 * SR); t = np.arange(L) / SR
+    x = np.zeros(L)
+    for k in range(10):
+        st = rng.uniform(0, 0.08); m = t >= st
+        x[m] += bp(rng.normal(0, 1, L), 1500, 6000)[m] * np.exp(-(t[m] - st) * 120) * rng.uniform(0.3, 1)
+    return x * 0.5 + lp(rng.normal(0, 1, L), 500) * np.exp(-t * 30) * 0.3
+
+
+def sfx_snow_crack():
+    """Наст трещит: сухой треск со скрипом."""
+    L = int(0.35 * SR); t = np.arange(L) / SR
+    return _crack(L, 0.0, 900, 4000, 40) * 0.8 + np.sin(2 * np.pi * (300 + 200 * t) * t) * np.exp(-t * 12) * 0.08
+
+
+def sfx_snow_fall():
+    """Провалился: глухой «вумф» и осыпь."""
+    L = int(0.9 * SR); t = np.arange(L) / SR
+    whump = lp(rng.normal(0, 1, L), 220) * np.exp(-t * 7) * 1.4
+    pour = bp(rng.normal(0, 1, L), 800, 3000) * np.exp(-((t - 0.25) ** 2) / 0.04) * 0.3
+    return whump + pour
+
+
+def sfx_wind_loop(dur=6.0):
+    L = int(dur * SR); t = np.arange(L) / SR
+    x = bp(rng.normal(0, 1, L), 250, 900) * (0.6 + 0.4 * np.sin(2 * np.pi * t / dur * 2))
+    x += bp(rng.normal(0, 1, L), 1200, 2400) * (0.5 + 0.5 * np.sin(2 * np.pi * t / dur * 3 + 1)) * 0.3
+    fade = int(0.3 * SR)
+    x[:fade] = x[:fade] * np.linspace(0, 1, fade) + x[-fade:] * np.linspace(1, 0, fade)
+    return x[:-fade] * 0.5
+
+
+def sfx_sweep():
+    """Метла: шершавый взмах."""
+    L = int(0.22 * SR); t = np.arange(L) / SR
+    e = np.sin(np.pi * np.clip(t / 0.2, 0, 1)) ** 2
+    return bp(rng.normal(0, 1, L), 2500, 9000) * e * 0.5
+
+
+def sfx_splat():
+    L = int(0.4 * SR)
+    return _wet(L, 0.0, 0.2) * 0.9
+
+
+def sfx_barrel():
+    """Бочка лопается: треск клёпок, звон обруча, хлюп."""
+    L = int(1.2 * SR); t = np.arange(L) / SR
+    wood = _crack(L, 0.0, 400, 2500, 25) * 1.2
+    ring = np.sin(2 * np.pi * 820 * t) * np.exp(-t * 5) * 0.12 + np.sin(2 * np.pi * 1310 * t) * np.exp(-t * 7) * 0.06
+    goo = _wet(L, 0.12, 0.5) * 1.1
+    return wood + ring + goo
+
+
 def build():
     music = {"m_title": theme_title, "m_forest": theme_forest, "m_battle": theme_battle,
              "m_campfire": theme_campfire, "m_bottles": theme_bottles,
-             "m_city": theme_city, "m_boss": theme_boss, "m_bazaar": theme_bazaar, "m_fortress": theme_fortress}
+             "m_city": theme_city, "m_boss": theme_boss, "m_bazaar": theme_bazaar, "m_fortress": theme_fortress,
+             "m_cellar": theme_cellar, "m_snow": theme_snow}
     import sys
     only = next((a.split("=", 1)[1].split(",") for a in sys.argv if a.startswith("--only=")), None)
     if only:   # перегенерировать только указанные файлы
@@ -647,7 +756,8 @@ def build():
            "s_splash": sfx_splash, "s_levelup": sfx_levelup, "s_growl": sfx_wolf_growl, "s_yelp": sfx_wolf_yelp,
            "s_groan": sfx_groan, "s_hurt": sfx_hurt, "s_death": sfx_death, "s_click": sfx_click,
            "s_rage": sfx_rage, "s_fire": sfx_fire_loop, "s_heal": sfx_heal, "s_throw": lambda: sfx_swing() * 0.6}
-    sfx.update({"s_crowd": sfx_crowd_loop, "s_door": sfx_door})
+    sfx.update({"s_crowd": sfx_crowd_loop, "s_door": sfx_door, "s_snow_step": sfx_snow_step, "s_snow_crack": sfx_snow_crack,
+                "s_snow_fall": sfx_snow_fall, "s_wind": sfx_wind_loop, "s_sweep": sfx_sweep, "s_splat": sfx_splat, "s_barrel": sfx_barrel})
     for name, fn in sfx.items():
         if only and name not in only:
             continue

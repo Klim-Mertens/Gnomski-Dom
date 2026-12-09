@@ -26,10 +26,10 @@ export class Dialogue {
     this.scene = scene;
     const W = scene.scale.width, H = scene.scale.height;
     this.box = scene.add.rectangle(W / 2, H - 34, W - 20, 56, 0x0d0814, 0.92)
-      .setStrokeStyle(1, 0x6ff0e0, 0.6).setScrollFactor(0).setDepth(1000).setVisible(false);
-    this.name = txt(scene, 18, H - 60, '', 8, '#6ff0e0', { bold: true }).setScrollFactor(0).setDepth(1001);
-    this.body = txt(scene, 18, H - 49, '', 8, '#e8dccc', { wrap: W - 40 }).setScrollFactor(0).setDepth(1001);
-    this.hint = txt(scene, W - 16, H - 14, '[Пробел]', 6, '#8a8090', { origin: [1, 0.5] }).setScrollFactor(0).setDepth(1001);
+      .setStrokeStyle(1, 0x6ff0e0, 0.6).setScrollFactor(0).setDepth(9990).setVisible(false);
+    this.name = txt(scene, 18, H - 60, '', 8, '#6ff0e0', { bold: true }).setScrollFactor(0).setDepth(9991);
+    this.body = txt(scene, 18, H - 49, '', 8, '#e8dccc', { wrap: W - 40 }).setScrollFactor(0).setDepth(9991);
+    this.hint = txt(scene, W - 16, H - 14, '[Пробел]', 6, '#8a8090', { origin: [1, 0.5] }).setScrollFactor(0).setDepth(9991);
     this.active = false;
     this.hide();
   }

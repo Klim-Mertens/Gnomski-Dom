@@ -41,6 +41,7 @@ export class FieldScene extends Phaser.Scene {
   init(data) {
     this.saveData = data.save;
     this.entry = data.entry || 'start';
+    this.bonusXp = data.xp || 0;          // опыт, заработанный в мини-игре до входа сюда
     this.dead = false; this.levelUpOpen = false; this.dodging = false; this.leaving = false;
     this.interactables = []; this.exits = []; this.npcs = [];
     this.nextAttack = 0; this.lungeUntil = 0; this.invuln = 0; this.nextBarkAt = 0;
@@ -112,7 +113,7 @@ export class FieldScene extends Phaser.Scene {
     this.musicMode = null; this.calmSince = 0; this.nextMusicCheck = 0;
     this.scene.launch('Hud', { field: this.scene.key });
     this.events.once('shutdown', () => { this.scene.stop('Hud'); this.onShutdown?.(); });
-    this.time.delayedCall(900, () => this.onEnter());
+    this.time.delayedCall(900, () => { this.onEnter(); if (this.bonusXp) { this.gainXp(this.bonusXp); this.bonusXp = 0; } });
   }
 
   makeVignette(W, H) {

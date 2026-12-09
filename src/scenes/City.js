@@ -1,12 +1,13 @@
 import Phaser from 'phaser';
 import {
-  MERCHANT_SHOUTS, MERCHANT_TALK, BAZAAR_WALK, MARISHKA, CRAZY, GUARD, WELL_LINES,
+  MERCHANT_SHOUTS, MERCHANT_TALK, BAZAAR_WALK, MARISHKA, CRAZY, GUARD, WELL_LINES, MASTER, CELLAR,
 } from '../data/texts.js';
 import { save } from '../systems/save.js';
 import { FieldScene } from './Field.js';
 
 // Ночной Остенград: вид сверху, фонари, горящие окна, базар на площади, замок на холме.
 const WARM = 0xffb860;
+const MASTER_POS = { x: 330, y: 798 };   // мастер Гурьян у своего дома на западной улице (глава V)
 
 export class CityScene extends FieldScene {
   constructor() { super('City'); }
@@ -28,6 +29,7 @@ export class CityScene extends FieldScene {
     ];
     if (this.crazy) m.push({ id: 'crazy', x: this.crazy.x, y: this.crazy.y, label: 'Мужик', color: '#e0b040' });
     if (this.marishka) m.push({ id: 'marishka', x: this.marishka.x, y: this.marishka.y, label: 'Маришка', color: '#d870a0' });
+    if (this.master) m.push({ id: 'master', x: MASTER_POS.x, y: MASTER_POS.y, label: 'Мастер Гурьян', color: '#ffd8a0' });
     return m;
   }
 
@@ -44,7 +46,41 @@ export class CityScene extends FieldScene {
     return ((x - px) / rx) ** 2 + ((y - py) / ry) ** 2 < 1;
   }
 
-  onShutdown() { this.crowd?.stop(); }
+  create() {
+    super.create();
+    this.events.on('resume', this.handleResume, this);
+  }
+
+  onShutdown() { this.crowd?.stop(); this.events.off('resume', this.handleResume, this); }
+
+  handleResume(_sys, data) {
+    this.scene.resume('Hud');
+    this.musicMode = null; this.nextMusicCheck = 0;   // вернуть городскую музыку
+    if (data?.from !== 'cellar') return;
+    const f = this.saveData.flags;
+    const first = data.first && !f.cellarDone;
+    f.cellarDone = true;
+    save(this.saveData);
+    const xp = first ? 40 + Math.round(data.pct * 1.2) : Math.round(data.pct * 0.4);
+    this.dialogue.show(MASTER, [
+      first ? 'Вот серебро. А теперь проваливайте, пока я не передумал. И про бочку — ни слова.' : 'Держи пару монет. Заходи, когда опять засрётся.',
+      `Опыт +${xp}.` + (first ? ' На карте отмечена тропа на Белое поле — к северу от костра в Хмари.' : ''),
+    ], () => this.gainXp(xp));
+  }
+
+  // Мастер Гурьян: появляется в городе после Рыцаря-Пустого (глава V)
+  talkMaster() {
+    this.master.setFlipX(this.player.x < this.master.x);
+    const open = (first) => {
+      this.player.setVelocity(0);
+      this.crowd?.setVolume(0);
+      this.scene.pause();
+      this.scene.pause('Hud');
+      this.scene.launch('Cellar', { hero: this.heroId, first });
+    };
+    if (!this.saveData.flags.cellarDone) this.playScript(CELLAR.intro, () => open(true));
+    else this.dialogue.show(MASTER, CELLAR.again, () => open(false));
+  }
 
   onEnter() {
     if (this.entry === 'forest' && !this.saveData.flags.cityIntro) {
@@ -164,6 +200,12 @@ export class CityScene extends FieldScene {
     this.addNpc('guard', c.x - 44, c.y + 26);
     this.addNpc('guard', c.x + 44, c.y + 26, { flip: true });
     this.addInteractable(c.x - 44, c.y + 26, 44, '[E] стражник', '#9ab0d8', () => this.dialogue.show(GUARD.name, GUARD.talk), -76);
+    // Мастер Гурьян — после возвращения из цитадели
+    if (this.saveData.flags.hknightDone) {
+      this.master = this.addNpc('merchant', MASTER_POS.x, MASTER_POS.y);
+      this.master.setTint(0xe0c8a8);
+      this.addInteractable(MASTER_POS.x, MASTER_POS.y, 44, '[E] мастер Гурьян', '#ffd8a0', () => this.talkMaster(), -76);
+    }
   }
 
   talkMarishka() {
