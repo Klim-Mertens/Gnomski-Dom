@@ -15,7 +15,12 @@ export function defaultSave(hero) {
     xp: 0,
     bonus: { str: 0, dex: 0, con: 0, wil: 0 }, // очки, вложенные игроком
     loc: 'forest',                             // где герой: forest | city | fortress
-    flags: { bottlesDone: false, seenCity: false, cityIntro: false, bazaarDone: false, seenFortress: false, fortressIntro: false },
+    // все сюжетные флаги должны быть перечислены здесь: при загрузке остальные отбрасываются
+    flags: {
+      bottlesDone: false, seenCity: false, cityIntro: false, bazaarDone: false, seenFortress: false, fortressIntro: false,
+      crazyDone: false, marishkaDone: false, rotaDone: false, doorKnocked: false, hknightDone: false,
+      ch5Seen: false, cellarDone: false, snowSeen: false, snowDone: false,
+    },
     trust: { valder: 0, edrik: 0, yarka: 0 },
   };
 }

@@ -32,7 +32,10 @@ export function pickAudioFile() {
   return new Promise((res) => {
     const inp = document.createElement('input');
     inp.type = 'file'; inp.accept = 'audio/*';
-    inp.onchange = () => res(inp.files?.[0] || null);
+    inp.style.display = 'none';
+    document.body.appendChild(inp);   // некоторые браузеры не открывают окно для поля вне страницы
+    inp.onchange = () => { res(inp.files?.[0] || null); inp.remove(); };
+    inp.oncancel = () => { res(null); inp.remove(); };
     inp.click();
   });
 }

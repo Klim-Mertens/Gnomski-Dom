@@ -12,6 +12,8 @@ import { BottlesScene } from './scenes/Bottles.js';
 import { CityScene } from './scenes/City.js';
 import { FortressScene } from './scenes/Fortress.js';
 import { ChapterScene } from './scenes/Chapter.js';
+import { SnowScene } from './scenes/Snow.js';
+import { CellarScene } from './scenes/Cellar.js';
 
 // Внутреннее разрешение 480x270 — растягивается до экрана ровно в целое число раз.
 // Ждём загрузки шрифтов, иначе первый текст отрисуется запасным шрифтом
@@ -31,7 +33,7 @@ const game = new Phaser.Game({
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   physics: { default: 'arcade', arcade: { debug: false } },
   input: { gamepad: true },
-  scene: [BootScene, IntroScene, TitleScene, ChapterScene, ForestScene, CityScene, FortressScene, HudScene, BottlesScene, MapScene],
+  scene: [BootScene, IntroScene, TitleScene, ChapterScene, ForestScene, CityScene, FortressScene, HudScene, BottlesScene, MapScene, SnowScene, CellarScene],
 });
 
 // Для отладки из консоли браузера: window.game.scene.getScene('Forest')
@@ -39,7 +41,7 @@ window.game = game;
 
 // Защита от случайного закрытия вкладки: Ctrl — щит, а Ctrl+W браузер не даёт перехватить.
 // Пока идёт игра в локации, браузер переспросит «Покинуть сайт?».
-const inField = () => ['Forest', 'City', 'Fortress', 'Bottles'].some((k) => game.scene.isActive(k) || game.scene.isPaused(k));
+const inField = () => ['Forest', 'City', 'Fortress', 'Bottles', 'Snow', 'Cellar'].some((k) => game.scene.isActive(k) || game.scene.isPaused(k));
 window.addEventListener('beforeunload', (e) => { if (inField()) { e.preventDefault(); e.returnValue = ''; } });
 window.addEventListener('keydown', (e) => {
   // Ctrl+S/D/A/F и т.п. не должны открывать окна браузера посреди боя

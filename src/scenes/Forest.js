@@ -9,6 +9,7 @@ import { FieldScene, ORIGIN_Y } from './Field.js';
 const CAMPFIRE = { x: 300, y: 690 };
 const HERMIT_POS = { x: 1420, y: 640 };
 const EAST_EXIT = { x: 1540, y: 655 };   // тропа уходит на восток — к Остенграду
+const NORTH_TRAIL = { x: 300, y: 592 };  // от костра на север — к Белому полю (после подвала мастера)
 
 // Врагов меньше, но каждый опаснее (серии ударов, волки кружат)
 const SPAWNS = [
@@ -25,7 +26,9 @@ export class ForestScene extends FieldScene {
   constructor() { super('Forest'); }
 
   spawnPoint() {
-    return this.entry === 'city' ? { x: EAST_EXIT.x - 30, y: EAST_EXIT.y } : { x: CAMPFIRE.x + 36, y: CAMPFIRE.y + 30 };
+    if (this.entry === 'city') return { x: EAST_EXIT.x - 30, y: EAST_EXIT.y };
+    if (this.entry === 'snow') return { x: NORTH_TRAIL.x + 20, y: NORTH_TRAIL.y + 30 };
+    return { x: CAMPFIRE.x + 36, y: CAMPFIRE.y + 30 };
   }
 
   mapGround() { return 'forest_ground'; }
@@ -34,6 +37,7 @@ export class ForestScene extends FieldScene {
       { id: 'campfire', x: CAMPFIRE.x, y: CAMPFIRE.y, label: 'Костёр (отдых)', color: '#ffb860' },
       { id: 'hermit', x: HERMIT_POS.x, y: HERMIT_POS.y, label: 'Отшельник', color: '#6ff0e0' },
       { id: 'toCity', x: EAST_EXIT.x + 10, y: EAST_EXIT.y, label: '→ Остенград', color: '#e0b040', dy: 10 },
+      ...(this.saveData.flags.cellarDone ? [{ id: 'toSnow', x: NORTH_TRAIL.x, y: NORTH_TRAIL.y, label: '↑ Белое поле', color: '#bfe0ff', dy: -12 }] : []),
     ];
   }
 
@@ -41,6 +45,7 @@ export class ForestScene extends FieldScene {
 
   onEnter() {
     if (this.entry === 'retreat') return this.playScript(RETREAT_TALK);
+    if (this.entry === 'snow') return this.playScript([['hero', 'Обратно в Хмарь. Никогда не думал, что буду рад этому лесу.']]);
     if (this.entry !== 'start') return;
     this.dialogue.show(HEROES.valder.name, POKOY_TALK.valder,
       () => this.dialogue.show(HEROES.edrik.name, POKOY_TALK.edrik,
@@ -157,14 +162,29 @@ export class ForestScene extends FieldScene {
     // Выход на восток: указатель и переход в город
     this.addInteractable(EAST_EXIT.x + 20, EAST_EXIT.y, 70, '→ Остенград', '#e0b040', () => {}, -50);
     this.addExit(this.worldW - 24, EAST_EXIT.y - 90, 24, 180, () => this.toCity());
+
+    // Тропа на север, к Белому полю: появляется, когда мастер Гурьян рассказал про Гниль
+    if (this.saveData.flags.cellarDone) {
+      [[-14, 0], [12, 2], [-2, -10]].forEach(([dx, dy], i) => this.add.image(NORTH_TRAIL.x + dx, NORTH_TRAIL.y + dy, `rock${i % 2}`)
+        .setOrigin(0.5, 0.9).setDepth(NORTH_TRAIL.y + dy).setTint(0xd8e4f0));
+      this.addInteractable(NORTH_TRAIL.x, NORTH_TRAIL.y, 46, '[E] на север, на Белое поле', '#bfe0ff', () => this.toSnow(), -30);
+    }
   }
 
   toCity() {
-    const first = !this.saveData.flags.seenCity;
-    this.saveData.flags.seenCity = true;
+    const f = this.saveData.flags;
     this.registry.set('stinkUntil', 0);
-    if (first) this.leaveTo('Chapter', { chapter: 'city', next: 'City', entry: 'forest' });
-    else this.leaveTo('City', { entry: 'forest' });
+    if (!f.seenCity) { f.seenCity = true; return this.leaveTo('Chapter', { chapter: 'city', next: 'City', entry: 'forest' }); }
+    // глава V начинается, когда после Рыцаря-Пустого впервые возвращаешься в город
+    if (f.hknightDone && !f.ch5Seen) { f.ch5Seen = true; return this.leaveTo('Chapter', { chapter: 'cellar', next: 'City', entry: 'forest' }); }
+    this.leaveTo('City', { entry: 'forest' });
+  }
+
+  toSnow() {
+    const f = this.saveData.flags;
+    this.registry.set('stinkUntil', 0);
+    if (!f.snowSeen) { f.snowSeen = true; return this.leaveTo('Chapter', { chapter: 'snow', next: 'Snow', entry: 'forest' }); }
+    this.leaveTo('Snow', { entry: 'forest' });
   }
 
   // ---------- АТМОСФЕРА ----------
