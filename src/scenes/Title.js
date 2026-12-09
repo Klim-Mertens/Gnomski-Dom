@@ -19,7 +19,7 @@ export class TitleScene extends Phaser.Scene {
     this.add.rectangle(0, 0, W, H, 0x07040c, 0.45).setOrigin(0);   // затемнение под меню
     this.cameras.main.fadeIn(800);
 
-    txt(this, W / 2, 22, 'ПЕПЕЛ И ШИШКИ', 22, '#d8283a', { origin: 0.5, pixel: true, strokeThickness: 4 });
+    txt(this, W / 2, 22, 'ПОПАДАНЦЫ', 22, '#d8283a', { origin: 0.5, pixel: true, strokeThickness: 4 });
     txt(this, W / 2, 42, 'только для взрослых (18+): мат, кровь и медведи', 8, '#b0a4b8', { origin: 0.5 });
 
     this.saveData = load();

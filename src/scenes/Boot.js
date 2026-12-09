@@ -46,7 +46,7 @@ export class BootScene extends Phaser.Scene {
     this.makeAnims();
     const W = this.scale.width, H = this.scale.height;
     this.children.removeAll();
-    txt(this, W / 2, H / 2 - 10, 'ПЕПЕЛ И ШИШКИ', 16, '#d8283a', { origin: 0.5, pixel: true, strokeThickness: 3 });
+    txt(this, W / 2, H / 2 - 10, 'ПОПАДАНЦЫ', 16, '#d8283a', { origin: 0.5, pixel: true, strokeThickness: 3 });
     const hint = txt(this, W / 2, H / 2 + 22, 'нажми любую клавишу', 10, '#c8bcd0', { origin: 0.5 });
     txt(this, W / 2, H - 14, 'звук включён · M — выключить', 8, '#8a7e98', { origin: 0.5 });
     this.tweens.add({ targets: hint, alpha: 0.3, duration: 700, yoyo: true, repeat: -1 });
