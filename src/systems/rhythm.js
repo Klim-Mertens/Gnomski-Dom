@@ -17,12 +17,30 @@ export function builtinChart(bpm = 124) {
     const b0 = bar * 4, flip = rnd() < 0.5;
     const L = flip ? 'R' : 'L', R = flip ? 'L' : 'R';
     if (bar < 10) { add(b0, L); add(b0 + 2, bar % 4 === 3 ? 'U' : R); }
+    else if (bar % 2 === 1 && bar < 26) { add(b0, L); add(b0 + 2, R); add(b0 + 3, 'U'); }   // пауза после первой — под лужу
     else if (bar < 18) [L, R, L, 'U'].forEach((ln, k) => add(b0 + k, ln));
-    else if (bar < 26) { [L, R, 'U', L].forEach((ln, k) => add(b0 + k, ln)); add(b0 + 3.5, R); }
-    else { add(b0, 'U'); add(b0 + 1, L); add(b0 + 1.5, R); add(b0 + 2, side()); add(b0 + 3, 'U'); add(b0 + 3.5, side()); }
+    else if (bar < 26) { [L, R, 'U', L].forEach((ln, k) => add(b0 + k, ln)); add(b0 + 3.5, L); }
+    else { add(b0, 'U'); add(b0 + 1, L); add(b0 + 1.5, L); add(b0 + 2, side()); add(b0 + 3, 'U'); add(b0 + 3.5, side()); }
   }
   add(34 * 4, 'U');
-  return notes;
+  return decorate(notes, 7);
+}
+
+// Разная грязь: обычная (один удар), крыса (два удара подряд), лужа (держать клавишу — оттирать).
+// Крыса — из двух близких нот в одну сторону, лужа — из ноты, после которой есть пауза.
+export function decorate(notes, seed = 3) {
+  const rnd = rng(seed), out = [];
+  for (let i = 0; i < notes.length; i++) {
+    const n = { ...notes[i], kind: 'tap' }, next = notes[i + 1];
+    const gap = next ? next.t - n.t : 9;
+    if (n.lane !== 'U' && next && next.lane === n.lane && gap >= 0.2 && gap <= 0.7 && i > 6 && rnd() < 0.85) {
+      n.kind = 'rat'; n.t2 = next.t; i++;                       // вторая нота — второй удар по той же крысе
+    } else if (n.lane !== 'U' && gap >= 0.75 && i > 10 && rnd() < 0.75) {
+      n.kind = 'hold'; n.end = n.t + Math.min(gap - 0.3, 1.4);
+    }
+    out.push(n);
+  }
+  return out;
 }
 
 // Своя музыка: ищем удары по всплескам энергии (отдельно низы — бочка, и всё остальное).
@@ -78,5 +96,5 @@ export function onsetChart(buf, maxSec = 100, gap = 0.36) {
     else { side = rnd() < 0.7 ? (side === 'L' ? 'R' : 'L') : side; lane = side; ups = 0; sinceUp++; }
     notes.push({ t: (p.f * hop) / sr, lane });
   });
-  return notes;
+  return decorate(notes, taken.length);
 }
