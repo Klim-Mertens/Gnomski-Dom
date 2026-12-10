@@ -71,15 +71,16 @@ export class CityScene extends FieldScene {
   // Мастер Гурьян: появляется в городе после Рыцаря-Пустого (глава V)
   talkMaster() {
     this.master.setFlipX(this.player.x < this.master.x);
-    const open = (first) => {
-      this.player.setVelocity(0);
-      this.crowd?.setVolume(0);
-      this.scene.pause();
-      this.scene.pause('Hud');
-      this.scene.launch('Cellar', { hero: this.heroId, first });
-    };
-    if (!this.saveData.flags.cellarDone) this.playScript(CELLAR.intro, () => open(true));
-    else this.dialogue.show(MASTER, CELLAR.again, () => open(false));
+    if (!this.saveData.flags.cellarDone) this.playScript(CELLAR.intro, () => this.openCellar(true));
+    else this.dialogue.show(MASTER, CELLAR.again, () => this.openCellar(false));
+  }
+
+  openCellar(first) {
+    this.player.setVelocity(0);
+    this.crowd?.setVolume(0);
+    this.scene.pause();
+    this.scene.pause('Hud');
+    this.scene.launch('Cellar', { hero: this.heroId, first });
   }
 
   onEnter() {
