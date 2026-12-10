@@ -7,13 +7,13 @@ import { HERO_IDS } from '../data/heroes.js';
 import { originY, frameOf } from '../data/spriteFrames.js';
 import { SNOW } from '../data/texts.js';
 
-// Глава VI: Белое поле. Идёшь на север по снегу и читаешь его под ногами:
-//  наст (серый, блестит) держит — можно идти во весь рост;
-//  рыхлый снег (белый, пухлый) — только на коленях, иначе провалишься;
-//  пустота под снегом (синие ямки) — только ползком.
-// Буран: сверху сходят лавины — переждать можно только за камнем (в его тени, ниже по склону).
-// Значит, перебежки от укрытия к укрытию, пока гудит следующая. Порывы ветра сносят вбок (пригнись),
-// впереди открываются трещины (обойди или перепрыгни Пробелом). Туры с кострами — точки возврата.
+// Глава VI: Белое поле. Трое идут на север в связке, на одной верёвке.
+//  наст (серый, блестит) — идёшь быстро; рыхлый снег (белый) — вязнешь, медленнее;
+//  пустота (синие ямки) — кто туда ступит, проваливается;
+//  трещины под настом не видно: поперёк поля спрятаны снежные мосты, и один из троих под ними провалится.
+// Провалился — остальные успевают упереться (Пробел), а потом вытягивают: держишь равновесие (A/D),
+// пока качается висящий, и тянешь (W/Пробел), только когда стрелка в зелёном. Сорвался ритм — связку тащит к яме.
+// Утянуло всех — назад к последнему туру с костром.
 
 const W = 480, H = 2000;
 const X0 = 40, X1 = 440;                 // где можно ходить (по краям — мёртвый лес)
@@ -22,24 +22,15 @@ const CAIRNS = [{ x: 240, y: 1915 }, { x: 190, y: 1340 }, { x: 290, y: 760 }];
 const GOAL_Y = 200;                      // дошёл сюда — конец поля
 const SPRING = { x: 240, y: 110 };       // родник Гнили
 
-// Стойки: скорость, насколько герой «утонул» в снегу (доля роста), темп шагов
-export const STANCES = [
-  { name: 'Идти', speed: 64, sink: 0.06, step: 380, anim: 1 },
-  { name: 'На коленях', speed: 34, sink: 0.36, step: 560, anim: 0.7 },
-  { name: 'Ползком', speed: 19, sink: 0.6, step: 760, anim: 0.45 },
-];
 export const ZONES = ['наст', 'рыхлый', 'пустота'];
-// Как быстро трещит наст: [стойка][зона] в долях шкалы за секунду (0 — безопасно)
-const RISK = [[0, 1.6, 3.4], [0, 0, 1.8], [0, 0, 0]];
-const AVA_EVERY = [[10000, 12500], [8000, 10000], [6500, 8500]];   // как часто сходят лавины
-const AVA_WARN = 2300;                   // сколько гудит перед сходом
-const AVA_SPEED = 300;                   // скорость снежной стены, пикс/с
-const CREVASSE_EVERY = [[3600, 5000], [2400, 3400], [1700, 2600]];
-const GUST_EVERY = [[6500, 8500], [5000, 7000], [3800, 5500]];
-const GUST_PUSH = 95;                    // насколько сильно сносит ветер (во весь рост)
-const JUMP_MS = 480;
-// Доля наста / рыхлого / пустоты на каждом отрезке (дальше — опаснее)
-const MIX = [[0.55, 0.33], [0.42, 0.35], [0.32, 0.36]];
+const SPEED = [62, 36, 30];              // скорость по зоне
+const SINK = [0.05, 0.24, 0.32];         // насколько тонешь в снегу (доля роста)
+const ROPE = 46;                         // расстояние между героями по следу
+const VOID_T = 0.3;                      // столько секунд на пустоте — и провалился
+const WEIGHT = { valder: 1.3, edrik: 1.0, yarka: 0.8 };   // кого тяжелее вытаскивать
+const BRACE_MS = 1300;                   // сколько есть времени упереться
+// Доля наста / рыхлого / пустоты на каждом отрезке (дальше — больше пустоты)
+const MIX = [[0.6, 0.31], [0.5, 0.38], [0.42, 0.44]];
 
 export class SnowScene extends Phaser.Scene {
   constructor() { super('Snow'); }
@@ -47,23 +38,21 @@ export class SnowScene extends Phaser.Scene {
   init(data) {
     this.saveData = data.save;
     this.heroId = this.saveData.hero;
-    this.stance = 0; this.risk = 0;
     this.busy = true; this.done = false; this.lastCairn = 0;
-    this.stats = { falls: 0, buried: 0, t0: 0 };
-    this.trail = []; this.nextStep = 0; this.nextCrackSay = 0;
-    this.ava = null; this.nextAva = 0; this.shelters = [];
-    this.crevasses = []; this.nextCrevasse = 0; this.gust = null; this.nextGust = 0;
-    this.jumpUntil = 0; this.nextJump = 0; this.stuckUntil = 0;
+    this.stats = { falls: 0, wipes: 0, t0: 0 };
+    this.trail = []; this.nextStep = 0;
+    this.rescue = null; this.crevs = []; this.safe = [];
   }
 
   create() {
     this.sfx = (k, o) => audio(this.game).sfx(k, o);
     audio(this.game).music('m_snow', this, 2500);
-    this.wind = this.sound.add('s_wind', { loop: true, volume: 0.35 });
+    this.wind = this.sound.add('s_wind', { loop: true, volume: 0.3 });
     this.wind.play();
     this.events.once('shutdown', () => this.wind?.stop());
 
     this.buildField();
+    this.buildCrevasses();
     this.buildActors();
     this.buildHud();
     this.dialogue = new Dialogue(this);
@@ -71,27 +60,25 @@ export class SnowScene extends Phaser.Scene {
     const K = Phaser.Input.Keyboard.KeyCodes;
     this.keys = this.input.keyboard.addKeys({ up: K.W, down: K.S, left: K.A, right: K.D, up2: K.UP, down2: K.DOWN, left2: K.LEFT, right2: K.RIGHT });
     this.input.keyboard.on('keydown', (e) => {
-      if (e.code === 'Space' || e.code === 'Enter') { if (this.dialogue.active) this.dialogue.next(); else if (e.code === 'Space') this.jump(); return; }
-      const map = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 };
-      if (e.code in map) this.setStance(map[e.code]);
-      if (e.code === 'KeyQ') this.setStance(this.stance - 1);
-      if (e.code === 'KeyE') this.setStance(this.stance + 1);
+      if (e.repeat) return;
+      if (this.dialogue.active) { if (e.code === 'Space' || e.code === 'Enter') this.dialogue.next(); return; }
+      const r = this.rescue;
+      if (!r) return;
+      if (r.phase === 'brace' && (e.code === 'Space' || e.code === 'KeyS' || e.code === 'ArrowDown')) this.brace();
+      else if (r.phase === 'pull' && (e.code === 'Space' || e.code === 'KeyW' || e.code === 'ArrowUp')) this.pull();
     });
-    this.input.on('wheel', (_p, _o, _dx, dy) => this.setStance(this.stance + Math.sign(dy)));
 
     this.cameras.main.setBounds(0, 0, W, H);
-    this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
+    this.camTarget = this.add.zone(this.player.x, this.player.gy, 1, 1);
+    this.cameras.main.startFollow(this.camTarget, true, 0.1, 0.1);
     this.cameras.main.fadeIn(1200, 255, 255, 255);
     window.snowScene = this;   // для автотестов
 
     const again = this.saveData.flags.snowDone;
     this.time.delayedCall(900, () => playLines(this.dialogue, this.heroId, again ? SNOW.again : SNOW.intro, () => {
-      this.showRulesNote();
+      this.note(SNOW.rules, '#e8f0ff', 7000);
       this.busy = false;
       this.stats.t0 = this.time.now;
-      this.nextAva = this.time.now + 6000;             // первая лавина — когда дочитаешь правила
-      this.nextCrevasse = this.time.now + 5000;
-      this.nextGust = this.time.now + 9000;
     }));
   }
 
@@ -165,6 +152,7 @@ export class SnowScene extends Phaser.Scene {
   buildField() {
     this.buildNoise();
     // Земля рисуется попиксельно: цвет зависит от зоны, на границах — кромка наста и тени ямок
+    if (this.textures.exists('snow_ground')) this.textures.remove('snow_ground');   // повторный заход на поле
     const tex = this.textures.createCanvas('snow_ground', W, H);
     const ctx = tex.getContext();
     const img = ctx.createImageData(W, H), px = img.data;
@@ -273,13 +261,26 @@ export class SnowScene extends Phaser.Scene {
     }
   }
 
+  // Снежные мосты поперёк поля: снаружи не видно, ломаются под одним из троих
+  buildCrevasses() {
+    const rnd = new Phaser.Math.RandomDataGenerator(['crevasse']);
+    let who = rnd.between(0, 2);
+    for (let y = H - 230; y > GOAL_Y + 120; y -= rnd.between(170, 230)) {
+      if (CAIRNS.some((c) => Math.abs(c.y - y) < 70)) continue;
+      this.crevs.push({ y, breakAt: who, open: false, warned: false });
+      who = (who + rnd.between(1, 2)) % 3;   // проваливаются по очереди, но не по порядку
+    }
+    this.crevG = this.add.graphics().setDepth(-7);
+  }
+
   // ---------- ГЕРОИ ----------
   makeHero(key, x, y) {
     const s = this.add.sprite(x, y, key, 0).setOrigin(0.5, originY(key));
     s.play(`${key}_idle`);
     s.f = frameOf(key);
+    s.key = key;
     s.gy = y;                               // «земля» под ногами (настоящая позиция)
-    s.sinkNow = 0;
+    s.sinkNow = 0; s.voidT = 0;
     s.rim = this.add.image(x, y, 'snow_rim').setOrigin(0.5, 0.6);
     return s;
   }
@@ -287,404 +288,359 @@ export class SnowScene extends Phaser.Scene {
   buildActors() {
     const c = CAIRNS[0];
     this.player = this.makeHero(this.heroId, c.x, c.y - 30);
-    this.mates = HERO_IDS.filter((id) => id !== this.heroId).map((id, i) => {
-      const s = this.makeHero(id, c.x - 20 + i * 40, c.y);
-      s.lag = 40 + 30 * i;                 // идут гуськом по следу героя, чуть в стороне
-      s.side = i ? 24 : -24;
-      return s;
+    this.team = [this.player, ...HERO_IDS.filter((id) => id !== this.heroId).map((id) => this.makeHero(id, c.x, c.y))];
+    this.mates = this.team.slice(1);
+    this.ropeG = this.add.graphics();
+    this.placeTeamAt(c.x, c.y - 30);
+  }
+
+  // Поставить связку цепочкой вниз от точки (x, y) и проложить след, по которому пойдут остальные
+  placeTeamAt(x, y) {
+    this.trail = [];
+    for (let k = 3 * ROPE; k >= 0; k -= 2) this.trail.push({ x, y: y + k });
+    this.team.forEach((s, i) => {
+      s.x = x; s.gy = y + i * ROPE; s.voidT = 0; s.sinkNow = 0;
+      s.setAngle(0).setFlipX(false).setVisible(true);
     });
-    this.crackG = this.add.graphics();
-    this.avaG = this.add.graphics().setDepth(6300);
-    this.avaFx = this.add.particles(0, 0, 'px', {
-      x: { min: 0, max: W }, y: { min: -4, max: 6 }, speedY: { min: 60, max: 180 }, speedX: { min: -30, max: 30 }, lifespan: 500,
-      scale: { start: 2.6, end: 0.8 }, tint: [0xffffff, 0xdde8f8], frequency: 12, quantity: 4, emitting: false,
-    }).setDepth(6301);
-    this.buildShelters();
   }
 
-  // Камни-укрытия вдоль пути: тень под камнем (ниже по склону) — там лавина не достанет
-  buildShelters() {
-    const rnd = new Phaser.Math.RandomDataGenerator(['shelter']);
-    for (let y = H - 150; y > GOAL_Y + 60; y -= rnd.between(120, 160)) {
-      const n = rnd.between(2, 3);
-      for (let i = 0; i < n; i++) {
-        const x = Phaser.Math.Clamp(X0 + 30 + ((i + rnd.frac() * 0.8) / n) * (X1 - X0 - 60), X0 + 30, X1 - 30);
-        const yy = y + rnd.between(-30, 30);
-        if (CAIRNS.some((c) => Math.hypot(c.x - x, c.y - yy) < 70)) continue;
-        const w = rnd.between(30, 42);
-        // тень-укрытие на снегу
-        const shade = this.add.ellipse(x, yy + 18, w + 6, 30, 0x6a80a8, 0.28).setDepth(-8);
-        // сам камень: два-три валуна, тонированные инеем
-        [[-w / 4, 2, 1.5], [w / 5, 0, 1.7], [0, -6, 1.3]].forEach(([dx, dy, sc], k) => this.add.image(x + dx, yy + dy, `rock${(k + i) % 2}`)
-          .setOrigin(0.5, 0.9).setScale(sc).setTint(0x9aa6b8).setDepth(yy + dy));
-        // иней поверх камней — чтобы не зеленели мхом посреди снега
-        [[-w / 4, 2, 1.5], [w / 5, 0, 1.7], [0, -6, 1.3]].forEach(([dx, dy, sc], k) => this.add.image(x + dx, yy + dy, `rock${(k + i) % 2}`)
-          .setOrigin(0.5, 0.9).setScale(sc).setTintFill(0xe8eef8).setAlpha(0.45).setDepth(yy + dy + 0.1));
-        this.shelters.push({ x, y: yy, w, shade });
-      }
+  // Точка на следе в dist пикселях позади ведущего
+  trailAt(dist) {
+    const t = this.trail;
+    let left = dist;
+    for (let i = t.length - 1; i > 0; i--) {
+      const d = Math.hypot(t[i].x - t[i - 1].x, t[i].y - t[i - 1].y);
+      if (d >= left) { const k = left / d; return { x: t[i].x + (t[i - 1].x - t[i].x) * k, y: t[i].y + (t[i - 1].y - t[i].y) * k }; }
+      left -= d;
     }
+    return t[0];
   }
-
-  inShelter(x, y) { return this.shelters.some((s) => Math.abs(x - s.x) < s.w / 2 + 4 && y - s.y > 2 && y - s.y < 36); }
 
   // Поставить спрайт «в снег»: сдвинуть вниз и срезать то, что под снегом
-  placeInSnow(s, sinkFrac, fall = 0) {
+  placeInSnow(s, sinkFrac) {
     const body = s.f.feet - 22;            // рост персонажа в кадре
-    const target = Math.min(s.f.feet, body * sinkFrac + fall);
+    const target = Math.min(s.f.feet, body * sinkFrac);
     s.sinkNow += (target - s.sinkNow) * 0.25;
-    const k = Math.round(s.sinkNow);
-    s.y = s.gy + k;
-    s.setCrop(0, 0, s.f.w, Math.max(0, s.f.feet - k));
-    s.setDepth(s.gy);
-    s.rim.setPosition(s.x, s.gy).setDepth(s.gy + 0.5).setScale(sinkFrac > 0.5 ? 1.25 : 1, 1).setVisible(k < s.f.feet - 2);
-  }
-
-  setStance(i) {
-    i = Phaser.Math.Clamp(i, 0, 2);
-    if (i === this.stance || this.busy || this.done || this.jumping()) return;
-    this.stance = i;
-    this.stanceUntil = this.time.now + 180;   // присесть/встать — не мгновенно
-    this.sfx('s_snow_step', { volume: 0.5, rate: 0.7 });
-    this.drawStancePanel();
-  }
-
-  jumping() { return this.time.now < this.jumpUntil; }
-  stuck() { return this.time.now < this.stuckUntil; }
-
-  // Прыжок через трещину: только во весь рост и только с твёрдого
-  jump() {
-    if (this.busy || this.done || this.stance !== 0 || this.jumping() || this.stuck() || this.time.now < this.nextJump) return;
-    this.jumpUntil = this.time.now + JUMP_MS;
-    this.nextJump = this.time.now + JUMP_MS + 350;
-    this.sfx('s_dodge', { volume: 0.5 });
-  }
-
-  // ---------- ЦИКЛ ----------
-  update(time, delta) {
-    const dt = Math.min(0.05, delta / 1000), p = this.player, cam = this.cameras.main;
-    const gustNow = this.gust && time > this.gust.at && time < this.gust.until;
-    this.drift.tilePositionX = cam.scrollX + time * 0.03 - (gustNow ? this.gust.dir * time * 0.35 : 0);
-    this.drift.tilePositionY = cam.scrollY * 1.1 - time * 0.01;
-    this.drift.setAlpha(gustNow ? 0.55 : 0.28);
-
-    let moving = false;
-    const st = STANCES[this.stance];
-    const free = !this.busy && !this.done && !this.dialogue.active;
-    if (free && !this.stuck() && time > (this.stanceUntil || 0)) {
-      const k = this.keys;
-      let vx = 0, vy = 0;
-      if (k.left.isDown || k.left2.isDown) vx -= 1;
-      if (k.right.isDown || k.right2.isDown) vx += 1;
-      if (k.up.isDown || k.up2.isDown) vy -= 1;
-      if (k.down.isDown || k.down2.isDown) vy += 1;
-      if (vx || vy) {
-        const l = Math.hypot(vx, vy), sp = st.speed * (this.jumping() ? 1.35 : 1);
-        p.x += (vx / l) * sp * dt;
-        p.gy += (vy / l) * sp * dt;
-        if (vx) p.setFlipX(vx < 0);
-        moving = true;
-      }
-    }
-    // порыв ветра сносит вбок: во весь рост — сильно, на коленях — слабее, ползком — почти нет
-    if (free && gustNow && !this.stuck()) p.x += this.gust.dir * GUST_PUSH * [1, 0.45, 0.12][this.stance] * dt;
-    p.x = Phaser.Math.Clamp(p.x, X0, X1);
-    p.gy = Phaser.Math.Clamp(p.gy, GOAL_Y - 20, H - 12);
-
-    p.play(`${p.texture.key}_${moving ? 'walk' : 'idle'}`, true);
-    p.anims.timeScale = moving ? st.anim * (this.jumping() ? 1.6 : 1) : 1;
-    if (moving && !this.jumping()) this.stepFx(time, p, st);
-
-    if (free) {
-      this.updateRisk(dt, time, moving);
-      this.updateAvalanche(time);
-      this.updateCrevasses(time);
-      this.updateGust(time);
-    }
-    if (!this.fallAnim) {
-      this.placeInSnow(p, st.sink);
-      if (this.jumping()) {                 // в прыжке — над снегом
-        const k = 1 - (this.jumpUntil - time) / JUMP_MS;
-        p.y = p.gy - Math.sin(Math.PI * k) * 18;
-        p.setCrop(0, 0, p.f.w, p.f.feet); p.rim.setVisible(false);
-      }
-    }
-    this.updateMates(moving);
-    this.drawCracks();
-    this.drawAvalanche(time);
-    this.updateHud();
-
-    if (free && p.gy < GOAL_Y) this.finish();
-  }
-
-  stepFx(time, p, st) {
-    if (time < this.nextStep) return;
-    this.nextStep = time + st.step;
-    this.sfx('s_snow_step', { volume: [0.45, 0.32, 0.22][this.stance], vary: 0.3 });
-    const key = this.stance === 2 ? 'snow_furrow' : 'snow_print';
-    this.prints.draw(key, p.x - 4 + (this.stance ? 0 : (this.trail.length % 2 ? 4 : -4)), p.gy - 2);
-  }
-
-  updateRisk(dt, time, moving) {
-    const p = this.player;
-    // след для спутников
-    const last = this.trail[this.trail.length - 1];
-    if (!last || Math.hypot(last.x - p.x, last.y - p.gy) > 2) {
-      this.trail.push({ x: p.x, y: p.gy, s: this.stance });
-      if (this.trail.length > 400) this.trail.shift();
-    }
-    // тур с костром: точка возврата и короткая передышка — обвал замирает
-    const ci = CAIRNS.findIndex((c, i) => i > this.lastCairn && p.gy < c.y + 10);
-    if (ci > 0) {
-      this.lastCairn = ci;
-      this.sfx('s_heal', { volume: 0.5 });
-      this.note(SNOW.cairn, '#ffd8a0');
-    }
-    if (this.jumping() || this.stuck()) return;
-
-    // наст: трещит, если стойка тяжелее, чем держит снег
-    const zone = this.zoneAt(p.x, p.gy);
-    const rate = RISK[this.stance][zone];
-    if (rate > 0) this.risk += rate * dt * (moving ? 1 : 0.5);
-    else this.risk = Math.max(0, this.risk - dt * 1.4);
-    if (rate > 0 && time > this.nextCrackSay) {
-      this.nextCrackSay = time + 700;
-      this.sfx('s_snow_crack', { volume: 0.4 + this.risk * 0.5, vary: 0.3 });
-      if (this.risk > 0.3) this.say(this.player, Phaser.Utils.Array.GetRandom(SNOW.crack), '#ff9a8a');
-    }
-    if (this.risk >= 1) this.fall();
-  }
-
-  // ---------- ЛАВИНЫ ----------
-  // Сначала гул и тень сверху, потом снежная стена проходит по всему экрану сверху вниз.
-  updateAvalanche(time) {
-    const p = this.player, cam = this.cameras.main;
-    if (!this.ava && time > this.nextAva && p.gy - GOAL_Y > 120) {
-      this.ava = { warnUntil: time + AVA_WARN, y: null, hit: false };
-      this.note('ЛАВИНА! Прячься за камень!', '#ff9a8a', 1800);
-      this.sfx('s_avalanche', { volume: 0.9 });
-      cam.shake(AVA_WARN, 0.003);
-    }
-    // пока гудит и идёт лавина — тени-укрытия подсвечены
-    const pulse = this.ava ? 0.35 + 0.25 * Math.sin(time * 0.012) : 0.28;
-    this.shelters.forEach((h) => h.shade.setFillStyle(this.ava ? 0x9ad0ff : 0x6a80a8, pulse));
-    if (!this.ava) return;
-    const a = this.ava;
-    if (time < a.warnUntil) return;
-    if (a.y === null) { a.y = cam.scrollY - 30; this.avaFx.emitting = true; cam.shake(900, 0.008); }
-    a.y += AVA_SPEED * this.game.loop.delta / 1000;
-    this.avaFx.setPosition(0, a.y);
-    // стена прошла по герою: укрылся — цел, нет — сбило и засыпало
-    if (!a.hit && a.y > p.gy - 40) {
-      a.hit = true;
-      if (this.inShelter(p.x, p.gy)) { this.say(p, 'Пронесло...', '#bfe0ff', 1400); }
-      else this.buried();
-    }
-    if (a.y > cam.scrollY + this.scale.height + 60) {
-      this.ava = null; this.avaFx.emitting = false; this.avaG.clear();
-      const seg = p.gy > CAIRNS[1].y ? 0 : p.gy > CAIRNS[2].y ? 1 : 2;
-      this.nextAva = time + Phaser.Math.Between(...AVA_EVERY[seg]);
-    }
-  }
-
-  drawAvalanche(time) {
-    const g = this.avaG, cam = this.cameras.main, a = this.ava;
-    g.clear();
-    if (!a) return;
-    if (a.y === null) {                     // предупреждение: сверху темнеет и пульсирует
-      const k = 1 - (a.warnUntil - time) / AVA_WARN;
-      g.fillStyle(0xffffff, 0.12 + 0.18 * k * (0.6 + 0.4 * Math.sin(time * 0.02)));
-      g.fillRect(0, cam.scrollY, W, 40 + 30 * k);
-      return;
-    }
-    g.fillStyle(0xf4f8ff, 0.92);
-    g.beginPath(); g.moveTo(0, cam.scrollY - 40);
-    g.lineTo(W, cam.scrollY - 40);
-    for (let x = W; x >= 0; x -= 10) g.lineTo(x, a.y + Math.sin(x * 0.09 + time * 0.02) * 8 + Math.sin(x * 0.31) * 5);
-    g.closePath(); g.fillPath();
-    g.fillStyle(0xc8d6ec, 0.7);
-    for (let x = 0; x < W; x += 10) g.fillRect(x, a.y - 14 + Math.sin(x * 0.09 + time * 0.02) * 8, 10, 6);
-  }
-
-  // Сбило лавиной: отбросило вниз по склону и засыпало по уши
-  buried() {
-    const p = this.player;
-    this.stats.buried++;
-    this.risk = 0;
-    this.stuckUntil = this.time.now + 1700;
-    this.fallAnim = true;
-    this.sfx('s_snow_fall', { volume: 1 });
-    this.cameras.main.flash(300, 255, 255, 255);
-    const to = Math.min(H - 12, p.gy + 70);
-    this.tweens.addCounter({ from: 0, to: 1, duration: 450, ease: 'Quad.out', onUpdate: (tw) => {
-      p.gy = Phaser.Math.Linear(p.gy, to, tw.getValue() * 0.3);
-      p.sinkNow = tw.getValue() * p.f.feet * 0.85; this.placeInSnowRaw(p);
-    } });
-    const mate = Phaser.Utils.Array.GetRandom(this.mates);
-    this.time.delayedCall(600, () => this.say(mate, Phaser.Utils.Array.GetRandom(SNOW.buried), '#e8f0ff'));
-    this.time.delayedCall(1600, () => { this.fallAnim = false; this.trail = []; });
-    this.mates.forEach((m, i) => { m.gy = Math.min(H - 12, m.gy + 50); });
-  }
-
-  // ---------- ТРЕЩИНЫ ----------
-  // Впереди открываются трещины: сначала тонкая линия, через секунду — чёрная щель. Обойди или перепрыгни (Пробел).
-  updateCrevasses(time) {
-    const p = this.player;
-    if (time > this.nextCrevasse && p.gy - GOAL_Y > 200) {
-      const seg = p.gy > CAIRNS[1].y ? 0 : p.gy > CAIRNS[2].y ? 1 : 2;
-      this.nextCrevasse = time + Phaser.Math.Between(...CREVASSE_EVERY[seg]);
-      const y = p.gy - Phaser.Math.Between(70, 150);
-      // чаще — поперёк пути героя, иногда — в стороне
-      const x = Phaser.Math.Clamp(p.x + Phaser.Math.Between(-90, 90), X0 + 24, X1 - 24);
-      const w = Phaser.Math.Between(40, 70);
-      const k = { x, y, w, h: 12, born: time, open: time + 1000, close: time + 9000, g: this.add.graphics().setDepth(y - 2), seed: Math.random() * 10 };
-      this.crevasses.push(k);
-      this.sfx('s_snow_crack', { volume: 0.5, rate: 0.8 });
-    }
-    this.crevasses = this.crevasses.filter((k) => {
-      if (time > k.close || k.y > p.gy + 200) { k.g.destroy(); return false; }
-      const g = k.g.clear();
-      if (time < k.open) {                  // трещит: линия ширится
-        const f = (time - k.born) / (k.open - k.born);
-        g.lineStyle(1 + f * 2, 0x3a4a68, 0.5 + f * 0.5);
-        g.beginPath(); g.moveTo(k.x - k.w / 2 * f, k.y);
-        for (let i = -4; i <= 4; i++) g.lineTo(k.x + (k.w / 2) * f * (i / 4), k.y + Math.sin(i * 1.7 + k.seed) * 3);
-        g.strokePath();
-      } else {
-        const life = Math.min(1, (time - k.open) / 250);
-        g.fillStyle(0x7088a8, 1).fillEllipse(k.x, k.y + 1, k.w + 6, k.h * life + 6);
-        g.fillStyle(0x0a1020, 1).fillEllipse(k.x, k.y + 2, k.w, k.h * life);
-        // попал в щель (не в прыжке)
-        if (!this.jumping() && !this.stuck() && ((p.x - k.x) / (k.w / 2)) ** 2 + ((p.gy - k.y) / (k.h / 2 + 2)) ** 2 < 1) this.fallIn(k);
-      }
-      return true;
-    });
-  }
-
-  fallIn(k) {
-    const p = this.player;
-    this.stats.falls++;
-    this.stuckUntil = this.time.now + 1300;
-    this.risk = 0;
-    this.sfx('s_snow_fall', { volume: 0.9 });
-    this.cameras.main.shake(220, 0.01);
-    const mate = Phaser.Utils.Array.GetRandom(this.mates);
-    this.say(mate, Phaser.Utils.Array.GetRandom(SNOW.fall[mate.texture.key]), '#e8f0ff');
-    this.fallAnim = true;
-    this.tweens.addCounter({ from: 0, to: 1, duration: 300, ease: 'Quad.in', onUpdate: (tw) => { p.sinkNow = tw.getValue() * p.f.feet * 0.8; this.placeInSnowRaw(p); } });
-    // друзья выдёргивают на ближний (южный) край
-    this.time.delayedCall(1200, () => { p.gy = k.y + k.h / 2 + 6; p.sinkNow = p.f.feet * 0.6; this.fallAnim = false; });
-  }
-
-  // ---------- ВЕТЕР ----------
-  updateGust(time) {
-    if (!this.gust && time > this.nextGust) {
-      const dir = Math.random() < 0.5 ? -1 : 1;
-      this.gust = { dir, at: time + 1100, until: time + 1100 + 1700 };
-      this.note(dir > 0 ? 'Порыв ветра  → → →  пригнись!' : 'пригнись!  ← ← ←  Порыв ветра', '#ffffff', 1300);
-      this.sfx('s_wind_gust', { volume: 0.9 });
-    }
-    if (this.gust && time > this.gust.until) {
-      this.gust = null;
-      const seg = this.player.gy > CAIRNS[1].y ? 0 : this.player.gy > CAIRNS[2].y ? 1 : 2;
-      this.nextGust = time + Phaser.Math.Between(...GUST_EVERY[seg]);
-    }
-    this.wind.setVolume(this.gust && time > this.gust.at ? 0.8 : 0.35);
-  }
-
-  updateMates(heroMoving) {
-    // каждый спутник идёт по следу героя, отставая на s.lag пикселей пути
-    this.mates.forEach((s) => {
-      let want = null, dist = 0;
-      for (let i = this.trail.length - 1; i > 0; i--) {
-        dist += Math.hypot(this.trail[i].x - this.trail[i - 1].x, this.trail[i].y - this.trail[i - 1].y);
-        if (dist >= s.lag) { want = this.trail[i - 1]; break; }
-      }
-      let moving = false;
-      if (want) {
-        const wx = Phaser.Math.Clamp(want.x + s.side, X0, X1);
-        const d = Math.hypot(wx - s.x, want.y - s.gy);
-        if (d > 1.5) {
-          const sp = Math.min(d, STANCES[want.s].speed * 1.3 / 60 + d * 0.08);
-          s.x += ((wx - s.x) / d) * sp; s.gy += ((want.y - s.gy) / d) * sp;
-          if (Math.abs(wx - s.x) > 1) s.setFlipX(wx < s.x);
-          moving = heroMoving || d > 6;
-        }
-        s.st = want.s;
-      } else s.st = this.stance;
-      const st = STANCES[Math.max(s.st ?? 0, this.stance)];   // друзья пригибаются вместе с героем
-      s.play(`${s.texture.key}_${moving ? 'walk' : 'idle'}`, true);
-      s.anims.timeScale = moving ? st.anim : 1;
-      this.placeInSnow(s, st.sink);
-    });
-  }
-
-  drawCracks() {
-    const g = this.crackG, p = this.player;
-    g.clear();
-    if (this.risk < 0.05 || this.fallAnim) return;
-    g.setDepth(p.gy - 1);
-    g.lineStyle(1, 0x5a6a88, Math.min(1, this.risk * 1.2));
-    const n = 4 + Math.floor(this.risk * 6), len = 8 + this.risk * 30;
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2 + 0.4, mid = len * 0.5;
-      const bend = Math.sin(i * 7.3) * 0.5;
-      g.beginPath();
-      g.moveTo(p.x, p.gy);
-      g.lineTo(p.x + Math.cos(a + bend) * mid, p.gy + Math.sin(a + bend) * mid * 0.5);
-      g.lineTo(p.x + Math.cos(a) * len, p.gy + Math.sin(a) * len * 0.5);
-      g.strokePath();
-    }
-  }
-
-  // Провалился в рыхлый снег: по шею, друзья вытаскивают — а обвал всё ближе
-  fall() {
-    const p = this.player;
-    this.risk = 0;
-    this.stats.falls++;
-    this.stuckUntil = this.time.now + 1400;
-    this.fallAnim = true;
-    this.sfx('s_snow_fall', { volume: 0.9 });
-    this.cameras.main.shake(260, 0.01);
-    this.add.particles(p.x, p.gy, 'px', {
-      speed: { min: 30, max: 110 }, angle: { min: 200, max: 340 }, gravityY: 220, lifespan: 700,
-      scale: { start: 2, end: 0.6 }, tint: 0xf4f8ff, emitting: false,
-    }).setDepth(p.gy + 2).explode(36);
-    this.crackG.clear();
-    this.tweens.addCounter({
-      from: 0, to: 1, duration: 350, ease: 'Quad.in',
-      onUpdate: (tw) => { p.sinkNow = (0.4 + tw.getValue() * 0.5) * p.f.feet; this.placeInSnowRaw(p); },
-    });
-    const mate = Phaser.Utils.Array.GetRandom(this.mates);
-    this.time.delayedCall(400, () => this.say(mate, Phaser.Utils.Array.GetRandom(SNOW.fall[mate.texture.key]), '#e8f0ff'));
-    this.time.delayedCall(350, () => this.say(p, Phaser.Utils.Array.GetRandom(SNOW.fall[this.heroId]), '#ffd0c0', 1400, -30));
-    // вытащили — и сразу в безопасную стойку для этого снега
-    this.time.delayedCall(1300, () => {
-      this.fallAnim = false;
-      const z = this.zoneAt(p.x, p.gy);
-      this.stance = Math.max(this.stance, z); this.drawStancePanel();
-    });
+    this.placeInSnowRaw(s);
   }
 
   placeInSnowRaw(s) {
     const k = Math.round(Math.min(s.f.feet, s.sinkNow));
     s.y = s.gy + k;
     s.setCrop(0, 0, s.f.w, Math.max(0, s.f.feet - k));
-    s.rim.setVisible(k < s.f.feet - 2).setPosition(s.x, s.gy);
+    s.setDepth(s.gy);
+    s.rim.setPosition(s.x, s.gy).setDepth(s.gy + 0.5).setVisible(k < s.f.feet - 2);
+  }
+
+  zoneOf(s) {
+    if (this.safe.some((c) => Math.hypot(c.x - s.x, c.y - s.gy) < c.r)) return 0;   // утоптано, пока вытаскивали
+    return this.zoneAt(s.x, s.gy);
+  }
+
+  waistY(s) { return s.gy - (s.f.feet - 22) * 0.45 + s.sinkNow * 0.5; }
+
+  // ---------- ЦИКЛ ----------
+  update(time, delta) {
+    const dt = Math.min(0.05, delta / 1000), p = this.player, cam = this.cameras.main;
+    this.drift.tilePositionX = cam.scrollX + time * 0.03;
+    this.drift.tilePositionY = cam.scrollY * 1.1 - time * 0.01;
+
+    let moving = false;
+    const free = !this.busy && !this.done && !this.dialogue.active && !this.rescue;
+    if (free) {
+      const k = this.keys;
+      let vx = 0, vy = 0;
+      if (k.left.isDown || k.left2.isDown) vx -= 1;
+      if (k.right.isDown || k.right2.isDown) vx += 1;
+      if (k.up.isDown || k.up2.isDown) vy -= 1;
+      if (k.down.isDown || k.down2.isDown) vy += 1;
+      if (vy > 0) vy = 0.35;                 // назад по верёвке — только шажок: сзади идут свои
+      if (vx || vy) {
+        const l = Math.hypot(vx, vy), sp = SPEED[this.zoneOf(p)];
+        p.x = Phaser.Math.Clamp(p.x + (vx / l) * sp * dt, X0, X1);
+        p.gy = Phaser.Math.Clamp(p.gy + (vy / l) * sp * dt, GOAL_Y - 20, H - 12);
+        if (vx) p.setFlipX(vx < 0);
+        moving = true;
+      }
+      // след: остальные идут ровно по нему, через ROPE пикселей
+      const last = this.trail[this.trail.length - 1];
+      if (Math.hypot(last.x - p.x, last.y - p.gy) > 2) {
+        this.trail.push({ x: p.x, y: p.gy });
+        if (this.trail.length > 600) this.trail.shift();
+      }
+      this.mates.forEach((s, i) => {
+        const at = this.trailAt(ROPE * (i + 1));
+        if (Math.abs(at.x - s.x) > 0.3) s.setFlipX(at.x < s.x);
+        s.x = at.x; s.gy = at.y;
+      });
+      if (moving) this.stepFx(time);
+      this.checkCairns();
+      this.checkFalls(dt, moving);
+    }
+    if (this.rescue) this.updateRescue(time, dt);
+
+    this.team.forEach((s) => {
+      if (this.rescue && this.rescue.faller === s) return;
+      const zone = Math.min(this.zoneOf(s), 2);
+      s.play(`${s.key}_${moving ? 'walk' : 'idle'}`, true);
+      s.anims.timeScale = moving ? (zone ? 0.65 : 1) : 1;
+      if (!this.wiping) this.placeInSnow(s, SINK[zone] + (this.rescue?.braced ? 0.08 : 0));
+    });
+    this.drawRope();
+    this.drawCrevasses(time);
+    // камера — на середину связки; когда кто-то висит — на яму, чтобы её не закрывала панель
+    const r = this.rescue;
+    if (r && r.phase !== 'done') this.camTarget.setPosition(r.hole.x, r.hole.y + 30);
+    else {
+      const c = this.team.reduce((a, s) => ({ x: a.x + s.x / 3, y: a.y + s.gy / 3 }), { x: 0, y: 0 });
+      this.camTarget.setPosition(c.x, c.y - 30);
+    }
+    this.updateHud();
+
+    if (free && p.gy < GOAL_Y) this.finish();
+  }
+
+  stepFx(time) {
+    if (time < this.nextStep) return;
+    const p = this.player, zone = this.zoneOf(p);
+    this.nextStep = time + (zone ? 520 : 380);
+    this.sfx('s_snow_step', { volume: zone ? 0.32 : 0.45, vary: 0.3 });
+    this.team.forEach((s, i) => this.prints.draw(zone ? 'snow_furrow' : 'snow_print', s.x - 4 + (i % 2 ? 3 : -3), s.gy - 2));
+  }
+
+  checkCairns() {
+    const p = this.player;
+    const ci = CAIRNS.findIndex((c, i) => i > this.lastCairn && p.gy < c.y + 10);
+    if (ci > 0) {
+      this.lastCairn = ci;
+      this.sfx('s_heal', { volume: 0.5 });
+      this.note(SNOW.cairn, '#ffd8a0');
+    }
+  }
+
+  // Кто провалится: в синюю ямку — сам виноват; под мостом — кому выпало
+  checkFalls(dt, moving) {
+    for (const c of this.crevs) {
+      if (c.open) continue;
+      // ведущий подошёл — наст гудит, видна тонкая трещина
+      if (!c.warned && this.player.gy < c.y + 50) {
+        c.warned = true;
+        this.sfx('s_snow_crack', { volume: 0.35, rate: 0.7 });
+        this.say(this.mates[0], Phaser.Utils.Array.GetRandom(SNOW.creak), '#e8f0ff');
+      }
+      const s = this.team[c.breakAt];
+      if (s.gy < c.y) { c.open = true; return this.fall(s, s.x, c.y, c); }
+    }
+    for (const s of this.team) {
+      if (this.zoneOf(s) === 2) {
+        s.voidT += dt * (moving ? 1 : 0.6);
+        if (s.voidT > 0.05 && Math.random() < dt * 6) this.sfx('s_snow_crack', { volume: 0.4, vary: 0.3 });
+        if (s.voidT >= VOID_T) return this.fall(s, s.x, s.gy, null);
+      } else s.voidT = Math.max(0, s.voidT - dt);
+    }
+  }
+
+  // ---------- ПРОВАЛ И СПАСЕНИЕ ----------
+  fall(s, x, y, crev) {
+    this.stats.falls++;
+    const firstFall = this.stats.falls === 1;
+    this.team.forEach((m) => { m.voidT = 0; m.play(`${m.key}_idle`, true); });
+    this.rescue = {
+      faller: s, crev, hole: { x, y }, phase: 'brace', until: this.time.now + BRACE_MS * (firstFall ? 1.6 : 1),
+      braced: false, m: 0, v: 0, prog: 0, drag: 0, w: WEIGHT[s.key] || 1,
+      seg: this.lastCairn, nextKick: 0, phase0: Math.random() * 6,
+      base: this.team.map((m) => ({ x: m.x, y: m.gy })),
+    };
+    s.x = x; s.gy = y;
+    this.sfx('s_snow_fall', { volume: 0.9 });
+    this.cameras.main.shake(260, 0.01);
+    this.add.particles(x, y, 'px', {
+      speed: { min: 30, max: 110 }, angle: { min: 200, max: 340 }, gravityY: 220, lifespan: 700,
+      scale: { start: 2, end: 0.6 }, tint: 0xf4f8ff, emitting: false,
+    }).setDepth(y + 2).explode(36);
+    this.tweens.addCounter({ from: 0, to: 1, duration: 320, ease: 'Quad.in', onUpdate: (tw) => { s.sinkNow = (0.3 + tw.getValue() * 0.62) * s.f.feet; this.placeInSnowRaw(s); } });
+    this.holeG?.destroy();
+    this.holeG = this.add.graphics().setDepth(y - 1);
+    this.holeG.fillStyle(0x6a7a98).fillEllipse(x, y, 40, 14).fillStyle(0x1a2232).fillEllipse(x, y + 1, 32, 10);
+    this.say(s, Phaser.Utils.Array.GetRandom(SNOW.fall[s.key]), '#ffd0c0', 1500, -26);
+    if (s.key === 'valder') this.time.delayedCall(500, () => this.say(this.team.find((m) => m !== s), Phaser.Utils.Array.GetRandom(SNOW.heavy), '#e8f0ff'));
+    this.showRescue(true);
+  }
+
+  brace() {
+    const r = this.rescue;
+    r.braced = true; r.phase = 'pull';
+    this.sfx('s_snow_step', { volume: 0.7, rate: 0.6 });
+    this.sfx('s_metal', { volume: 0.25, rate: 0.7 });
+    this.say(this.team.find((t) => t !== r.faller), Phaser.Utils.Array.GetRandom(SNOW.braced), '#bfffd0');
+  }
+
+  // Тянуть: только когда связка стоит ровно — иначе сползаем
+  pull() {
+    const r = this.rescue;
+    if (this.time.now < (r.nextPull || 0)) return;
+    r.nextPull = this.time.now + 140;
+    if (Math.abs(r.m) < this.zoneW()) {
+      r.prog = Math.min(1, r.prog + 0.1 / r.w);
+      r.v += (Math.random() < 0.5 ? -1 : 1) * Phaser.Math.FloatBetween(0.25, 0.55) * r.w;   // рывок раскачивает висящего
+      this.sfx('s_snow_step', { volume: 0.55, rate: 0.8, vary: 0.2 });
+      // остальные откидываются назад, от ямы
+      this.team.forEach((t) => { if (t !== r.faller) t.setAngle(t.x < r.hole.x ? -10 : 10); });
+      this.time.delayedCall(120, () => this.team.forEach((t) => { if (t !== r.faller) t.setAngle(0); }));
+    } else {
+      r.drag = Math.min(100, r.drag + 9);
+      this.sfx('s_snow_crack', { volume: 0.5, vary: 0.3 });
+      if (this.time.now > (r.nextSlipSay || 0)) {
+        r.nextSlipSay = this.time.now + 1400;
+        this.say(this.team.find((t) => t !== r.faller), Phaser.Utils.Array.GetRandom(SNOW.slip), '#ff9a8a');
+      }
+    }
+  }
+
+  // Ширина «зелёной» зоны: тяжёлого и дальше по полю держать труднее
+  zoneW() { const r = this.rescue; return (0.34 - r.seg * 0.03) / Math.sqrt(r.w); }
+
+  updateRescue(time, dt) {
+    const r = this.rescue, s = r.faller;
+    if (r.phase === 'brace') {
+      if (time > r.until) {
+        // не успел упереться — сразу протащило к яме
+        r.phase = 'pull'; r.drag = 38;
+        this.cameras.main.shake(300, 0.012);
+        this.sfx('s_snow_fall', { volume: 0.5, rate: 1.4 });
+        this.say(this.team.find((t) => t !== s), Phaser.Utils.Array.GetRandom(SNOW.late), '#ff9a8a');
+      }
+    } else if (r.phase === 'pull') {
+      // висящий качается, ты держишь равновесие
+      const k = this.keys, w = r.w, d = 1 + r.seg * 0.25;
+      if (time > r.nextKick) { r.nextKick = time + Phaser.Math.Between(500, 1100); r.v += Phaser.Math.FloatBetween(-1, 1) * 0.9 * w * d; }
+      r.v += Math.sin(time / 600 + r.phase0) * 0.6 * w * d * dt;
+      if (k.left.isDown || k.left2.isDown) r.v -= 3.4 * dt;
+      if (k.right.isDown || k.right2.isDown) r.v += 3.4 * dt;
+      r.v *= 1 - 1.5 * dt;
+      r.m += r.v * dt;
+      if (Math.abs(r.m) > 1) { r.m = Math.sign(r.m); r.v *= -0.3; }
+      const out = Math.abs(r.m) - this.zoneW();
+      if (out > 0) r.drag = Math.min(100, r.drag + (16 + out * 40) * dt);
+      else r.drag = Math.max(0, r.drag - 7 * dt);
+      // остальных тянет к яме — насколько велик «срыв»
+      this.team.forEach((t, i) => {
+        if (t === s) return;
+        const b = r.base[i], f = (r.drag / 100) * 0.55;
+        t.x = b.x + (r.hole.x - b.x) * f; t.gy = b.y + (r.hole.y - b.y) * f;
+      });
+      // висящий поднимается по мере того, как тянут
+      s.sinkNow = s.f.feet * (0.92 - r.prog * 0.55);
+      s.x = r.hole.x + r.m * 6;
+      this.placeInSnowRaw(s);
+      s.setDepth(r.hole.y + 0.6);
+      if (r.prog >= 1) this.rescued();
+      else if (r.drag >= 100) this.wipe();
+    }
+  }
+
+  rescued() {
+    const r = this.rescue, s = r.faller;
+    r.phase = 'done';
+    this.showRescue(false);
+    this.safe.push({ x: r.hole.x, y: r.hole.y, r: 22 });
+    this.sfx('s_heal', { volume: 0.4 });
+    this.say(s, Phaser.Utils.Array.GetRandom(SNOW.out), '#bfffd0', 1600, -30);
+    this.tweens.addCounter({ from: s.sinkNow, to: 0, duration: 400, onUpdate: (tw) => { s.sinkNow = tw.getValue(); this.placeInSnowRaw(s); } });
+    this.time.delayedCall(450, () => {
+      // все снова на следу: ведущий там, где стоял; кто провалился — на ногах у ямы
+      const p = this.player;
+      if (s === p) { p.x = r.hole.x; p.gy = r.hole.y - 6; this.trail.push({ x: p.x, y: p.gy }); }
+      else { p.x = r.base[0].x; p.gy = r.base[0].y; }
+      this.team.forEach((t) => t.setAngle(0));
+      this.rescue = null;
+      this.holeG?.destroy(); this.holeG = null;
+      // след провала остаётся: утоптанная яма
+      this.add.graphics().setDepth(-8).fillStyle(0x8a9ab4, 0.6).fillEllipse(r.hole.x, r.hole.y, 36, 12)
+        .fillStyle(0x4a5a78, 0.7).fillEllipse(r.hole.x, r.hole.y + 1, 22, 7);
+    });
+  }
+
+  // Утянуло всех: назад к последнему костру
+  wipe() {
+    const r = this.rescue;
+    r.phase = 'wipe';
+    this.wiping = true;
+    this.stats.wipes++;
+    this.showRescue(false);
+    this.sfx('s_snow_fall', { volume: 1 });
+    this.sfx('s_hurt', { volume: 0.5 });
+    this.cameras.main.shake(500, 0.02);
+    this.team.forEach((t) => {
+      if (t === r.faller) return;
+      this.tweens.add({ targets: t, x: r.hole.x, gy: r.hole.y, duration: 450, ease: 'Quad.in', onUpdate: () => this.placeInSnowRaw(t) });
+      this.tweens.addCounter({ from: t.sinkNow, to: t.f.feet, delay: 300, duration: 400, onUpdate: (tw) => { t.sinkNow = tw.getValue(); this.placeInSnowRaw(t); } });
+    });
+    this.time.delayedCall(1100, () => {
+      this.cameras.main.fadeOut(600, 255, 255, 255);
+      this.cameras.main.once('camerafadeoutcomplete', () => {
+        if (r.crev) { r.crev.open = false; r.crev.warned = false; }   // мост снова «целый» — попробуют ещё раз
+        this.holeG?.destroy(); this.holeG = null;
+        const c = CAIRNS[this.lastCairn];
+        this.placeTeamAt(c.x, c.y - 30);
+        this.team.forEach((t) => this.placeInSnowRaw(t));
+        this.rescue = null; this.wiping = false;
+        this.cameras.main.fadeIn(800, 255, 255, 255);
+        this.note(SNOW.wipe, '#ffd0c0', 3500);
+      });
+    });
+  }
+
+  // ---------- РИСОВАНИЕ ----------
+  // Верёвка: провисает между героями, натягивается, когда кто-то висит
+  drawRope() {
+    const g = this.ropeG, r = this.rescue;
+    g.clear().setDepth(Math.max(...this.team.map((t) => t.gy)) + 1);
+    if (this.done) return;
+    const pts = this.team.map((t) => (r && r.faller === t && r.phase !== 'done' ? { x: r.hole.x + r.m * 6, y: r.hole.y - 2, hole: true } : { x: t.x, y: this.waistY(t) }));
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const taut = a.hole || b.hole;
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      const sag = taut ? 0 : Math.max(2, ROPE * 1.15 - len) * 0.6 + 3;
+      const mx = (a.x + b.x) / 2 + (taut ? 0 : 6), my = (a.y + b.y) / 2 + sag;
+      const curve = new Phaser.Curves.QuadraticBezier(new Phaser.Math.Vector2(a.x, a.y), new Phaser.Math.Vector2(mx, my), new Phaser.Math.Vector2(b.x, b.y));
+      const line = curve.getPoints(12);
+      g.lineStyle(3, 0x2a1a0a, 0.8).strokePoints(line);
+      g.lineStyle(1.5, taut ? 0xd8a860 : 0xa07a44, 1).strokePoints(line);
+    }
+  }
+
+  drawCrevasses(time) {
+    const g = this.crevG, p = this.player;
+    g.clear();
+    this.crevs.forEach((c) => {
+      const d = c.y - p.gy;
+      if (Math.abs(d) > 300) return;
+      if (c.open) {                         // проломленный мост: тёмная трещина поперёк
+        g.lineStyle(2, 0x3a4a68, 0.7);
+      } else {
+        // спрятанная трещина: чем ближе ведущий, тем виднее тонкая линия на насте
+        if (d < -60 || d > 140) return;
+        g.lineStyle(1, 0x4a5a78, Phaser.Math.Clamp(1 - Math.abs(d) / 130, 0, 1) * (0.25 + 0.1 * Math.sin(time / 200)));
+      }
+      g.beginPath(); g.moveTo(X0, c.y);
+      for (let x = X0; x <= X1; x += 10) g.lineTo(x, c.y + Math.sin(x * 0.29 + c.y) * 3);
+      g.strokePath();
+    });
   }
 
   finish() {
     this.done = true;
-    this.ava = null; this.avaG.clear(); this.avaFx.emitting = false;
     const first = !this.saveData.flags.snowDone;
     this.saveData.flags.snowDone = true;
     const secs = Math.round((this.time.now - this.stats.t0) / 1000);
-    const xp = first ? Math.max(40, 160 - this.stats.falls * 8 - this.stats.buried * 15) : 0;
+    const xp = first ? Math.max(40, 170 - this.stats.falls * 5 - this.stats.wipes * 20) : 0;
     save(this.saveData);
-    this.panel.forEach((o) => o.setVisible(false));
-    this.cameras.main.pan(SPRING.x, SPRING.y + 40, 1600, 'Sine.easeInOut');
     this.cameras.main.stopFollow();
+    this.cameras.main.pan(SPRING.x, SPRING.y + 40, 1600, 'Sine.easeInOut');
     this.time.delayedCall(1800, () => playLines(this.dialogue, this.heroId, SNOW.end, () => {
-      const t = `Белое поле пройдено за ${secs} с · провалов: ${this.stats.falls} · засыпало лавиной: ${this.stats.buried}` + (xp ? ` · опыт +${xp}` : '');
+      const t = `Белое поле пройдено за ${secs} с · провалов: ${this.stats.falls} · утянуло всех: ${this.stats.wipes}` + (xp ? ` · опыт +${xp}` : '');
       this.note(t, '#e8f0ff', 4000);
       this.time.delayedCall(3500, () => {
         this.cameras.main.fadeOut(1200, 0, 0, 0);
@@ -695,56 +651,70 @@ export class SnowScene extends Phaser.Scene {
 
   // ---------- ИНТЕРФЕЙС ----------
   buildHud() {
-    const sw = this.scale.width;
-    const z = 8000;
-    this.add.rectangle(8, 8, 104, 22, 0x07040c, 0.6).setOrigin(0).setScrollFactor(0).setDepth(z);
-    txt(this, 12, 9, 'Лавина', 7, '#bfe0ff').setScrollFactor(0).setDepth(z + 1);
-    this.add.rectangle(12, 22, 96, 5, 0x1a2030).setOrigin(0).setScrollFactor(0).setDepth(z + 1);
-    this.dangerBar = this.add.rectangle(12, 22, 0, 5, 0x9ad0ff).setOrigin(0).setScrollFactor(0).setDepth(z + 2);
-    this.progress = txt(this, sw - 10, 10, '', 7, '#e8f0ff', { origin: [1, 0] }).setScrollFactor(0).setDepth(z + 1);
-    this.riskBar = this.add.rectangle(0, 0, 0, 3, 0xff6a5a).setOrigin(0, 0.5).setDepth(z);
-    this.riskBack = this.add.rectangle(0, 0, 30, 3, 0x1a2030, 0.7).setOrigin(0, 0.5).setDepth(z - 1);
-    this.panel = [];
-    this.drawStancePanel();
+    const sw = this.scale.width, sh = this.scale.height, z = 8000;
+    this.progress = txt(this, sw - 10, 10, '', 7, '#e8f0ff', { origin: [1, 0], strokeThickness: 3 }).setScrollFactor(0).setDepth(z + 1);
+    this.fallsT = txt(this, 10, 10, '', 7, '#e8f0ff', { strokeThickness: 3 }).setScrollFactor(0).setDepth(z + 1);
+    // панель спасения
+    const cx = sw / 2, y0 = sh - 78;
+    this.rp = {
+      bg: this.add.rectangle(cx, y0 + 26, 280, 72, 0x07040c, 0.82).setStrokeStyle(1, 0x9ad0ff),
+      title: txt(this, cx, y0 - 2, '', 9, '#ffffff', { origin: 0.5, bold: true, strokeThickness: 3 }),
+      help: txt(this, cx, y0 + 12, '', 7, '#c8d8f0', { origin: 0.5 }),
+      bar: this.add.rectangle(cx, y0 + 28, 220, 10, 0x2a3448),
+      zone: this.add.rectangle(cx, y0 + 28, 40, 10, 0x3aa060),
+      mark: this.add.rectangle(cx, y0 + 28, 3, 16, 0xffe08a),
+      progBack: this.add.rectangle(cx - 130, y0 + 44, 200, 4, 0x1a2030).setOrigin(0, 0.5),
+      progBar: this.add.rectangle(cx - 130, y0 + 44, 0, 4, 0x6ae08a).setOrigin(0, 0.5),
+      dragBack: this.add.rectangle(cx - 130, y0 + 53, 200, 4, 0x1a2030).setOrigin(0, 0.5),
+      dragBar: this.add.rectangle(cx - 130, y0 + 53, 0, 4, 0xff5a4a).setOrigin(0, 0.5),
+      progL: txt(this, cx + 76, y0 + 44, 'вытащили', 6, '#8ad0a0', { origin: [0, 0.5] }),
+      dragL: txt(this, cx + 76, y0 + 53, 'тащит в яму', 6, '#ff9a8a', { origin: [0, 0.5] }),
+    };
+    Object.values(this.rp).forEach((o) => o.setScrollFactor(0).setDepth(z + 2).setVisible(false));
   }
 
-  drawStancePanel() {
-    this.panel.forEach((o) => o.destroy());
-    const sw = this.scale.width, z = 8000;
-    this.panel = STANCES.map((s, i) => {
-      const x = sw / 2 + (i - 1) * 74, on = i === this.stance;
-      const r = this.add.rectangle(x, 16, 70, 16, on ? 0x2a4060 : 0x07040c, on ? 0.9 : 0.6)
-        .setStrokeStyle(1, on ? 0x9ad0ff : 0x3a4458).setScrollFactor(0).setDepth(z);
-      const t = txt(this, x, 16, `${i + 1} — ${s.name}`, 7, on ? '#ffffff' : '#8a96aa', { origin: 0.5 }).setScrollFactor(0).setDepth(z + 1);
-      return [r, t];
-    }).flat();
-  }
+  showRescue(on) { Object.values(this.rp).forEach((o) => o.setVisible(on)); }
 
   updateHud() {
-    // шкала заполняется к следующей лавине
-    const now = this.time.now, a = this.ava;
-    const danger = a ? 1 : Phaser.Math.Clamp(1 - (this.nextAva - now) / 9000, 0, 1);
-    this.dangerBar.width = 96 * danger;
-    this.dangerBar.fillColor = danger > 0.7 ? 0xff5a5a : danger > 0.45 ? 0xffb050 : 0x9ad0ff;
     const total = H - 40 - GOAL_Y, done = Phaser.Math.Clamp((H - 40 - this.player.gy) / total, 0, 1);
-    this.progress.setText(`Белое поле: ${Math.round(done * 100)}%`);
-    const p = this.player, show = this.risk > 0.02 && !this.fallAnim;
-    this.riskBack.setVisible(show).setPosition(p.x - 15, p.gy - (p.f.feet - 22) * (1 - STANCES[this.stance].sink) - 10);
-    this.riskBar.setVisible(show).setPosition(p.x - 15, this.riskBack.y);
-    this.riskBar.width = 30 * Math.min(1, this.risk);
+    this.progress.setText(this.done ? '' : `Белое поле: ${Math.round(done * 100)}%`);
+    this.fallsT.setText(this.done ? '' : `Провалов: ${this.stats.falls}${this.stats.wipes ? ` · утянуло всех: ${this.stats.wipes}` : ''}`);
+    const r = this.rescue, rp = this.rp;
+    if (!r || r.phase === 'done' || r.phase === 'wipe') return;
+    const name = { valder: 'ВАЛЬДЕР', yarka: 'ЯРКА', edrik: 'ЭДРИК' }[r.faller.key];
+    if (r.phase === 'brace') {
+      const left = Math.max(0, r.until - this.time.now);
+      rp.title.setText(`${name} ${r.faller.key === 'yarka' ? 'ПРОВАЛИЛАСЬ' : 'ПРОВАЛИЛСЯ'}!`).setColor('#ff8a7a');
+      rp.help.setText('ПРОБЕЛ — упереться, быстро!');
+      rp.zone.setVisible(false); rp.mark.setVisible(false);
+      rp.bar.fillColor = 0xc04a3a;
+      rp.bar.width = 220 * Math.min(1, left / BRACE_MS);
+    } else {
+      rp.title.setText(`Вытаскиваем: ${name}`).setColor('#ffffff');
+      rp.help.setText('A / D — держи равновесие · W или Пробел — тяни, когда стрелка в зелёном');
+      rp.bar.width = 220; rp.bar.fillColor = 0x2a3448;
+      const zw = this.zoneW(), inZ = Math.abs(r.m) < zw;
+      rp.zone.setVisible(true).width = 220 * zw;
+      rp.zone.x = this.scale.width / 2 - 110 * zw;
+      rp.zone.setOrigin(0, 0.5);
+      rp.zone.fillColor = inZ ? 0x3aa060 : 0x2a6040;
+      rp.mark.setVisible(true).x = this.scale.width / 2 + r.m * 110;
+      rp.mark.fillColor = inZ ? 0xffe08a : 0xff5a4a;
+    }
+    rp.progBar.width = 200 * r.prog;
+    rp.dragBar.width = 200 * (r.drag / 100);
   }
-
-  showRulesNote() { this.note(SNOW.rules, '#e8f0ff', 7000); }
 
   note(t, color, ms = 3200) {
     this.noteText?.destroy();
-    const n = this.noteText = txt(this, this.scale.width / 2, 46, t, 7, color, { origin: 0.5, align: 'center', wrap: 420, strokeThickness: 3 })
+    const n = this.noteText = txt(this, this.scale.width / 2, 40, t, 7, color, { origin: 0.5, align: 'center', wrap: 420, strokeThickness: 3 })
       .setScrollFactor(0).setDepth(8100);
     this.tweens.add({ targets: n, alpha: 0, delay: ms, duration: 600, onComplete: () => n.destroy() });
   }
 
   say(s, str, color, ms = 1800, dy) {
-    const y = (s.gy ?? s.y) - (dy ? -dy : (s.f.feet - 22) * (1 - STANCES[this.stance].sink) + 18);
+    if (!s) return;
+    const y = s.gy - (dy ? -dy : (s.f.feet - 22) * 0.8 + 18);
     const t = txt(this, s.x, y, str, 7, color, { origin: 0.5, strokeThickness: 3 }).setDepth(7000);
     this.tweens.add({ targets: t, y: y - 10, alpha: 0, delay: ms * 0.7, duration: ms * 0.3, onComplete: () => t.destroy() });
   }

@@ -33,9 +33,9 @@ const POINTS = [
   { label: 'Отступление в лес', flags: 'hknightDone', scene: 'Forest', entry: 'retreat' },
   { group: 'Глава V. Подвал мастера' },
   { label: 'Город: мастер Гурьян', flags: 'ch5Seen', scene: 'City', entry: 'forest', then: (s) => s.player.setPosition(330, 830) },
-  { label: 'Подвал: уборка под музыку (с бочкой)', flags: 'ch5Seen', scene: 'City', entry: 'forest', then: (s) => { s.player.setPosition(330, 830); s.openCellar(true); } },
+  { label: 'Подвал: суета на время (с бочкой)', flags: 'ch5Seen', scene: 'City', entry: 'forest', then: (s) => { s.player.setPosition(330, 830); s.openCellar(true); } },
   { group: 'Глава VI. Белое поле' },
-  { label: 'Белое поле (переход)', flags: 'snowSeen', scene: 'Snow', entry: 'forest' },
+  { label: 'Белое поле: связка на верёвке', flags: 'snowSeen', scene: 'Snow', entry: 'forest' },
   { label: 'После поля: продолжение следует', flags: 'snowDone', scene: 'Forest', entry: 'snow' },
   { group: 'Заставки глав' },
   ...['city', 'fortress', 'hut', 'cellar', 'snow'].map((ch) => ({
