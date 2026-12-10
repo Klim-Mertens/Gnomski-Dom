@@ -2,26 +2,41 @@ import Phaser from 'phaser';
 import { txt, Dialogue } from '../systems/ui.js';
 import { audio } from '../systems/audio.js';
 import { loadTrack, saveTrack, clearTrack, pickAudioFile, decodeInto } from '../systems/customMusic.js';
-import { builtinChart, onsetChart } from '../systems/rhythm.js';
 import { playLines } from '../systems/script.js';
 import { originY } from '../data/spriteFrames.js';
 import { CELLAR, MASTER } from '../data/texts.js';
 
-// Глава V: подвал мастера Гурьяна. Уборка под музыку.
-// Грязь ползёт к герою слева и справа, паутина спускается сверху. Бей метлой в такт:
-// ← / A, → / D, ↑ / W. В первый раз в конце метла задевает бочку «Покоя» — а там Гниль.
-// L — своя музыка (mp3 с компьютера, хранится только в браузере), Delete — встроенная.
+// Глава V: подвал мастера Гурьяна. Суета на время: герой бегает по подвалу, а беды сыплются со всех сторон.
+//  грязь — встань рядом и держи E, пока не выметешь; из грязи получается мешок мусора;
+//  мусор и полные вёдра — неси в люк (E — взять, E у люка — выбросить);
+//  течь в бочке — принеси пустое ведро со стойки и подставь (E); ведро наполнится — снова в люк;
+//  крысы бегут к мешкам с зерном — бей метлой (Пробел / J / клик).
+// Каждая брошенная беда поднимает «Срач». Дошёл до 100% — мастер выгоняет. Продержись до конца раунда.
+// В первый раз в конце метла задевает бочку «Покоя» — а там Гниль.
 
-const TRAVEL = 1.35;                     // сколько секунд нота едет до метлы
-const WIN = { perfect: 0.07, good: 0.13, ok: 0.2 };
-const HERO = { x: 240, y: 238 };
-const TARGET = { L: { x: 176, y: 224 }, R: { x: 304, y: 224 }, U: { x: 240, y: 104 } };
-const SPAWN = { L: { x: -16, y: 224 }, R: { x: 496, y: 224 }, U: { x: 240, y: -14 } };
-const BARREL = { x: 398, y: 196 };
-const QUIPS = {
-  miss: ['Мимо, мать твою!', 'Ритм, ритм!', 'Ты метёшь или дирижируешь?', 'Там! Вон там грязь!'],
-  combo: ['Во! Пошло дело!', 'Вот это я понимаю — уборка!', 'Да ты прирождённый дворник!'],
+const W = 640, H = 270;   // по вертикали весь подвал влезает в экран, листается только вбок
+const FLOOR = { x: 14, y: 76, w: W - 28, h: H - 82 };   // где можно ходить
+const ROUND_S = 80;
+const START = { x: 320, y: 170 };
+const HATCH = { x: 300, y: 238 };          // люк для мусора
+const STAND = { x: 384, y: 106 };         // стойка с вёдрами
+const SACKS = { x: 590, y: 244 };         // мешки с зерном — крысиная цель
+const HOLES = [{ x: 22, y: 150 }, { x: 22, y: 250 }, { x: 250, y: 80 }, { x: 618, y: 150 }, { x: 140, y: 262 }];
+const LEAKY = [{ x: 100, y: 76 }, { x: 180, y: 76 }, { x: 450, y: 76 }, { x: 530, y: 76 }];   // бочки у стены
+const ROT_BARREL = { x: 310, y: 76 };
+const MASTER_POS = { x: 580, y: 118 };
+// сколько «срача» в секунду добавляет каждая брошенная беда
+const MESS = { dirt: 0.55, trash: 0.35, rat: 0.6, ratEat: 2.6, leak: 1.1, full: 0.8 };
+const ORDERS = {
+  dirt: ['Грязь! Вон там! Мети!', 'Кто тут насрал? Убрать!', 'Опять натоптали, сволочи!'],
+  rat: ['Крыса! К мешкам бежит! Бей!', 'Крысы в зерне! Метлой её!', 'Вон, вон серая! Дави!'],
+  leak: ['Бочка течёт! Ведро, живо!', 'Течь! Подставь ведро, пока не залило!', 'Капает! Ведро тащи!'],
+  full: ['Ведро полное! Вылей в люк!', 'Ведро до краёв — в люк его!'],
+  good: ['Во! Можешь, когда хочешь!', 'Шустрый! Взял бы в подмастерья.', 'Так держать!'],
+  bad: ['Да что ж такое-то!', 'Ты убираешь или в гостях?!', 'Срач растёт, бездельник!'],
 };
+const CARRY_NAME = { trash: 'мусор', bucket: 'пустое ведро', full: 'полное ведро' };
+const CARRY_TEX = { trash: 'c_bag', bucket: 'c_bucket', full: 'c_bucket_full' };
 
 export class CellarScene extends Phaser.Scene {
   constructor() { super('Cellar'); }
@@ -33,20 +48,21 @@ export class CellarScene extends Phaser.Scene {
     this.state = 'intro';
     this.songKey = 'm_cellar';
     this.custom = false;
-    this.res = { perfect: 0, good: 0, ok: 0, miss: 0, combo: 0, best: 0, points: 0 };
+    this.tasks = [];
   }
 
   create() {
     this.sfx = (k, o) => audio(this.game).sfx(k, o);
     audio(this.game).music(null, this, 600);   // городская музыка стихает: сейчас заиграет шкатулка
-    this.buildRoom();
     this.makeTextures();
+    this.buildRoom();
+    this.buildHero();
+    this.buildHud();
     this.dialogue = new Dialogue(this);
-    this.chart = builtinChart();
     this.loadCustom();
     window.cellarScene = this;   // для автотестов
 
-    // Клавиши. Окно выбора файла браузер открывает только прямо в обработчике нажатия — слушаем окно напрямую
+    // L — своя музыка, Delete — встроенная. Окно выбора файла браузер открывает только прямо в обработчике нажатия
     const onKey = async (e) => {
       if (!this.scene.isActive()) return;
       if (e.code === 'KeyL' && (this.state === 'rules' || this.state === 'result')) {
@@ -63,24 +79,26 @@ export class CellarScene extends Phaser.Scene {
     window.addEventListener('keydown', onKey);
     this.events.once('shutdown', () => { window.removeEventListener('keydown', onKey); this.song?.stop(); this.song?.destroy(); });
 
+    const K = Phaser.Input.Keyboard.KeyCodes;
+    this.keys = this.input.keyboard.addKeys({ up: K.W, down: K.S, left: K.A, right: K.D, up2: K.UP, down2: K.DOWN, left2: K.LEFT, right2: K.RIGHT, use: K.E });
     this.input.keyboard.on('keydown', (e) => {
       if (e.repeat) return;
       if (this.dialogue.active) { if (e.code === 'Space' || e.code === 'Enter') this.dialogue.next(); return; }
-      if (this.state === 'rules' && (e.code === 'Space' || e.code === 'Enter')) return this.startSong();
+      if (this.state === 'rules' && (e.code === 'Space' || e.code === 'Enter')) return this.startRound();
       if (this.state === 'result' && (e.code === 'Space' || e.code === 'Enter')) return this.exit();
       if (this.state === 'result' && e.code === 'KeyR') return this.again();
-      const lane = { ArrowLeft: 'L', KeyA: 'L', ArrowRight: 'R', KeyD: 'R', ArrowUp: 'U', KeyW: 'U' }[e.code];
-      if (lane && this.state === 'play') this.press(lane);
-    });
-    this.input.keyboard.on('keyup', (e) => {
-      const lane = { ArrowLeft: 'L', KeyA: 'L', ArrowRight: 'R', KeyD: 'R', ArrowUp: 'U', KeyW: 'U' }[e.code];
-      if (lane && this.state === 'play') this.release(lane);
+      if (this.state !== 'play') return;
+      if (e.code === 'Space' || e.code === 'KeyJ') this.swing();
+      if (e.code === 'KeyE') this.use();
     });
     this.input.on('pointerdown', () => {
       if (this.dialogue.active) this.dialogue.next();
-      else if (this.state === 'rules') this.startSong();
+      else if (this.state === 'rules') this.startRound();
+      else if (this.state === 'play') this.swing();
     });
 
+    this.cameras.main.setBounds(0, 0, W, H);
+    this.cameras.main.startFollow(this.hero, true, 0.12, 0.12);
     this.cameras.main.fadeIn(700);
     this.time.delayedCall(700, () => {
       if (this.first) playLines(this.dialogue, this.heroId, CELLAR.inside, () => this.showRules());
@@ -89,105 +107,136 @@ export class CellarScene extends Phaser.Scene {
   }
 
   // ---------- ПОДВАЛ ----------
-  buildRoom() {
-    const W = this.scale.width, H = this.scale.height;
+  makeTextures() {
+    if (this.textures.exists('c_bag')) return;
     const g = this.add.graphics();
-    // каменная кладка: ряды неровных блоков
-    g.fillStyle(0x16111a).fillRect(0, 0, W, H);
+    const gen = (key, w, h) => { if (!this.textures.exists(key)) g.generateTexture(key, w, h); g.clear(); };
+    g.fillStyle(0x4a3424).fillEllipse(8, 7, 16, 10).fillStyle(0x6a4a30).fillEllipse(6, 5, 8, 5);
+    g.fillStyle(0x2a1c12).fillRect(10, 7, 2, 2).fillRect(4, 8, 2, 1);
+    gen('c_dirt', 16, 12);
+    g.fillStyle(0x3a5a34).fillEllipse(8, 8, 16, 9).fillStyle(0x7aa060).fillCircle(5, 5, 3).fillCircle(10, 4, 3).fillCircle(12, 7, 2);
+    gen('c_mold', 16, 13);
+    g.fillStyle(0x2a3a22, 0.95).fillEllipse(13, 6, 26, 11).fillStyle(0x4a6a8a, 0.9).fillEllipse(11, 5, 18, 7);
+    g.fillStyle(0xb8d8f0, 0.8).fillEllipse(8, 4, 6, 2);
+    gen('c_puddle', 26, 12);
+    // мешок мусора
+    g.fillStyle(0x3a2c20).fillEllipse(9, 12, 18, 14).fillStyle(0x5a4630).fillEllipse(8, 10, 12, 9);
+    g.fillStyle(0x2a2018).fillRect(7, 2, 4, 4).fillStyle(0x8a7050).fillRect(6, 5, 6, 2);
+    gen('c_bag', 18, 19);
+    // ведро: пустое и полное
+    const bucket = (water) => {
+      g.fillStyle(0x5a5e68).fillRect(2, 5, 14, 12).fillStyle(0x7a808c).fillRect(2, 5, 14, 3).fillStyle(0x3a3e48).fillRect(2, 15, 14, 2);
+      g.lineStyle(1, 0x9aa0aa).beginPath().arc(9, 6, 6, Math.PI, 0).strokePath();
+      if (water) g.fillStyle(0x4a7a9a).fillRect(3, 6, 12, 2).fillStyle(0xa8d0f0).fillRect(5, 6, 4, 1);
+    };
+    bucket(false); gen('c_bucket', 18, 18);
+    bucket(true); gen('c_bucket_full', 18, 18);
+    // мешок зерна
+    g.fillStyle(0xb89a60).fillEllipse(11, 12, 22, 18).fillStyle(0xd8b878).fillEllipse(10, 9, 14, 9).fillStyle(0x8a7040).fillRect(8, 1, 6, 4);
+    gen('c_sack', 22, 21);
+    // паутина в углах
+    g.lineStyle(1, 0xd8d8e8, 0.7);
+    for (let i = 0; i <= 5; i++) { const a = (i / 5) * Math.PI / 2; g.lineBetween(0, 0, Math.cos(a) * 22, Math.sin(a) * 22); }
+    [7, 13, 19].forEach((r) => { g.beginPath(); for (let i = 0; i <= 5; i++) { const a = (i / 5) * Math.PI / 2; const rr = r - (i % 2) * 2; if (i) g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); else g.moveTo(rr, 0); } g.strokePath(); });
+    gen('c_cobweb', 24, 24);
+    g.destroy();
+  }
+
+  buildRoom() {
+    const g = this.add.graphics().setDepth(-10);
     const rnd = new Phaser.Math.RandomDataGenerator(['cellar']);
-    for (let row = 0, y = 0; y < 200; row++, y += 14) {
-      for (let x = -rnd.between(0, 20); x < W; ) {
-        const w = rnd.between(22, 38), c = rnd.between(0, 3);
-        g.fillStyle([0x2a2230, 0x30283a, 0x262030, 0x2e2434][c]).fillRect(x + 1, y + 1, w - 2, 12);
+    g.fillStyle(0x16111a).fillRect(0, 0, W, H);
+    // задняя стена: кладка и своды
+    for (let y = 0; y < 72; y += 14) {
+      for (let x = -rnd.between(0, 20); x < W;) {
+        const w = rnd.between(22, 38);
+        g.fillStyle([0x2a2230, 0x30283a, 0x262030, 0x2e2434][rnd.between(0, 3)]).fillRect(x + 1, y + 1, w - 2, 12);
         g.fillStyle(0x3a3046, 0.6).fillRect(x + 1, y + 1, w - 2, 2);
         x += w;
       }
     }
-    // своды арок
-    [[120, 0x0d0a10], [360, 0x0d0a10]].forEach(([cx, col]) => {
-      g.fillStyle(0x3e3448).fillEllipse(cx, 70, 162, 132).fillRect(cx - 81, 70, 162, 126);   // каменный обод арки
-      g.fillStyle(col, 0.92).fillEllipse(cx, 72, 146, 118).fillRect(cx - 73, 72, 146, 124);
+    [150, 470].forEach((cx) => {
+      g.fillStyle(0x3e3448).fillEllipse(cx, 30, 104, 56).fillRect(cx - 52, 30, 104, 42);
+      g.fillStyle(0x0d0a10, 0.92).fillEllipse(cx, 32, 90, 46).fillRect(cx - 45, 32, 90, 40);
     });
     // пол: плиты
-    g.fillStyle(0x1e1820).fillRect(0, 196, W, H - 196);
-    for (let y = 198; y < H; y += 12) {
-      for (let x = (y / 12) % 2 ? -14 : 0; x < W; x += 28) g.fillStyle(rnd.frac() < 0.5 ? 0x2a2228 : 0x262026).fillRect(x + 1, y + 1, 26, 10);
+    g.fillStyle(0x1e1820).fillRect(0, 72, W, H - 72);
+    for (let y = 72; y < H; y += 14) {
+      for (let x = Math.floor(y / 14) % 2 ? -16 : 0; x < W; x += 32) g.fillStyle(rnd.frac() < 0.5 ? 0x2a2228 : 0x262026).fillRect(x + 1, y + 1, 30, 12);
     }
-    g.fillStyle(0x07040c, 0.6).fillRect(0, 194, W, 4);
-    // грязь, которая копится от промахов
-    this.mess = this.add.graphics().setDepth(5);
+    g.fillStyle(0x07040c, 0.6).fillRect(0, 70, W, 4);
+    g.fillStyle(0x0d0a10).fillRect(0, 72, 10, H).fillRect(W - 10, 72, 10, H).fillRect(0, H - 6, W, 6);
+    for (let i = 0; i < 10; i++) this.add.image(rnd.between(10, W - 10), rnd.between(4, 60), 'c_cobweb').setAngle(rnd.pick([0, 90, 180, 270])).setAlpha(0.45).setDepth(-9);
 
-    // бочки и ящики вдоль стен
-    [[34, 200, 1.5], [70, 204, 1.3], [440, 202, 1.5], [460, 210, 1.2]].forEach(([x, y, s]) => this.add.image(x, y, 'barrel').setOrigin(0.5, 1).setScale(s).setDepth(y));
-    [[150, 204], [330, 206]].forEach(([x, y]) => this.add.image(x, y, 'crate').setOrigin(0.5, 1).setScale(1.3).setDepth(y));
-    // та самая бочка с клеймом «Покоя»
-    this.barrel = this.add.image(BARREL.x, BARREL.y, 'barrel').setOrigin(0.5, 1).setScale(2.2).setDepth(BARREL.y);
-    this.stamp = txt(this, BARREL.x, BARREL.y - 24, '«ПОКОЙ»', 6, '#f0d890', { origin: 0.5, bold: true, strokeThickness: 2, stroke: '#3a1a0a' }).setDepth(BARREL.y + 1).setAngle(-6);
+    this.obstacles = this.physics.add.staticGroup();
+    const block = (x, y, w, h) => { const z = this.add.zone(x, y, w, h); this.physics.add.existing(z, true); this.obstacles.add(z); };
+
+    // бочки у стены (из них течёт) и бочка «Покоя»
+    this.barrels = LEAKY.map((b) => {
+      const img = this.add.image(b.x, b.y + 6, 'barrel').setOrigin(0.5, 1).setScale(1.8).setDepth(b.y);
+      block(b.x, b.y, 26, 12);
+      return { ...b, img };
+    });
+    this.rotBarrel = this.add.image(ROT_BARREL.x, ROT_BARREL.y + 6, 'barrel').setOrigin(0.5, 1).setScale(2.3).setDepth(ROT_BARREL.y);
+    this.stamp = txt(this, ROT_BARREL.x, ROT_BARREL.y - 22, '«ПОКОЙ»', 6, '#f0d890', { origin: 0.5, bold: true, strokeThickness: 2, stroke: '#3a1a0a' }).setDepth(ROT_BARREL.y + 1);
+    block(ROT_BARREL.x, ROT_BARREL.y, 32, 12);
+    [[34, 82], [606, 82]].forEach(([x, y]) => { this.add.image(x, y, 'crate').setOrigin(0.5, 1).setScale(1.4).setDepth(y); block(x, y - 4, 30, 12); });
 
     // факелы
-    this.torchGlows = [[120, 70], [360, 70]].map(([x, y]) => {
-      this.add.image(x, y, 'torch').setOrigin(0.5, 1).setDepth(10);
-      const l = this.add.image(x, y - 14, 'glow').setScale(2.6).setTint(0xff9a40).setAlpha(0.45).setBlendMode('ADD').setDepth(11);
+    this.torchGlows = [[150, 14], [470, 14]].map(([x, y]) => {
+      this.add.image(x, y + 30, 'torch').setOrigin(0.5, 1).setDepth(2);
+      const l = this.add.image(x, y + 16, 'glow').setScale(3).setTint(0xff9a40).setAlpha(0.45).setBlendMode('ADD').setDepth(3);
       this.tweens.add({ targets: l, alpha: 0.3, duration: 180, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
       return l;
     });
 
-    // мастер и его шкатулка-играйка
-    this.master = this.add.sprite(78, 240, 'merchant', 0).setOrigin(0.5, originY('merchant')).setDepth(240).setTint(0xe0c8a8);
+    // люк для мусора, стойка с вёдрами, мешки с зерном, норы
+    const hg = this.add.graphics().setDepth(-3);
+    hg.fillStyle(0x3a2a1a).fillEllipse(HATCH.x, HATCH.y, 54, 28).fillStyle(0x07040c).fillEllipse(HATCH.x, HATCH.y, 44, 20);
+    hg.lineStyle(1, 0x6a5a4a).strokeEllipse(HATCH.x, HATCH.y, 54, 28);
+    txt(this, HATCH.x, HATCH.y + 20, 'ЛЮК', 7, '#a89ab8', { origin: 0.5, bold: true }).setDepth(-2);
+    const sg = this.add.graphics().setDepth(STAND.y - 1);
+    sg.fillStyle(0x3a2a1a).fillRect(STAND.x - 22, STAND.y - 4, 44, 6).fillRect(STAND.x - 20, STAND.y, 4, 8).fillRect(STAND.x + 16, STAND.y, 4, 8);
+    this.standBuckets = [-14, 0, 14].map((dx) => this.add.image(STAND.x + dx, STAND.y - 3, 'c_bucket').setOrigin(0.5, 1).setScale(1.1).setDepth(STAND.y));
+    txt(this, STAND.x, STAND.y + 16, 'ВЁДРА', 7, '#a89ab8', { origin: 0.5, bold: true }).setDepth(STAND.y);
+    [[-16, 0], [14, 4], [0, -10]].forEach(([dx, dy]) => this.add.image(SACKS.x + dx, SACKS.y + dy, 'c_sack').setOrigin(0.5, 1).setScale(1.5).setDepth(SACKS.y + dy));
+    txt(this, SACKS.x, SACKS.y + 12, 'зерно', 7, '#a89ab8', { origin: 0.5 }).setDepth(SACKS.y + 12);
+    block(SACKS.x, SACKS.y - 6, 54, 14);
+    HOLES.forEach((h) => this.add.ellipse(h.x, h.y, 16, 8, 0x07040c).setDepth(-5));
+
+    // мастер и шкатулка-играйка
+    this.master = this.add.sprite(MASTER_POS.x, MASTER_POS.y, 'merchant', 0).setOrigin(0.5, originY('merchant')).setDepth(MASTER_POS.y).setTint(0xe0c8a8);
     this.master.play('merchant_idle');
-    const box = this.add.graphics().setDepth(230);
-    box.fillStyle(0x5a3a1c).fillRect(104, 216, 22, 14).fillStyle(0x8a5a2a).fillRect(104, 214, 22, 4);
-    box.fillStyle(0xe0b040).fillRect(113, 220, 4, 4);
-    this.boxGlow = this.add.image(115, 218, 'glow').setScale(0.9).setTint(0xffd070).setAlpha(0).setBlendMode('ADD').setDepth(231);
+    block(MASTER_POS.x, MASTER_POS.y - 4, 18, 10);
+    const bx = MASTER_POS.x - 34, by = MASTER_POS.y - 10;
+    const box = this.add.graphics().setDepth(by);
+    box.fillStyle(0x5a3a1c).fillRect(bx - 11, by - 14, 22, 14).fillStyle(0x8a5a2a).fillRect(bx - 11, by - 16, 22, 4).fillStyle(0xe0b040).fillRect(bx - 2, by - 10, 4, 4);
+    this.boxPos = { x: bx, y: by - 16 };
+    this.boxGlow = this.add.image(bx, by - 10, 'glow').setScale(0.9).setTint(0xffd070).setAlpha(0).setBlendMode('ADD').setDepth(by + 1);
 
-    // герой с метлой (метлу дорисовывать не стали — бьёт как оружием)
-    this.hero = this.add.sprite(HERO.x, HERO.y, this.heroId, 0).setOrigin(0.5, originY(this.heroId)).setDepth(HERO.y);
-    this.hero.play(`${this.heroId}_idle`);
-
-    // мишени: куда приходит грязь
-    this.rings = {};
-    Object.entries(TARGET).forEach(([k, p]) => {
-      this.rings[k] = this.add.circle(p.x, p.y, 13).setStrokeStyle(1.5, 0xe0b040, 0.7).setDepth(300);
-      txt(this, p.x, p.y + (k === 'U' ? -22 : 20), { L: '← A', R: 'D →', U: '↑ W' }[k], 7, '#8a7e98', { origin: 0.5 }).setDepth(300);
-    });
-    this.add.rectangle(0, 0, W, H, 0x000000, 0).setOrigin(0);
-    this.vig = this.add.graphics().setDepth(900);
-    this.vig.fillStyle(0x000000, 0.35).fillRect(0, 0, W, 10).fillRect(0, H - 6, W, 6);
-
-    // табло
-    this.scoreT = txt(this, W - 10, 8, '', 8, '#ffe08a', { origin: [1, 0] }).setDepth(950);
-    this.comboT = txt(this, W - 10, 22, '', 12, '#6ff0e0', { origin: [1, 0], pixel: true, strokeThickness: 3 }).setDepth(950);
-    this.musicT = txt(this, 10, 8, '', 7, '#8a7e98').setDepth(950);
     this.dust = this.add.particles(0, 0, 'px', {
       speed: { min: 20, max: 90 }, lifespan: 500, scale: { start: 2, end: 0 }, tint: [0x8a7a6a, 0x5a4a3a, 0xc8b8a0],
       alpha: { start: 0.9, end: 0 }, emitting: false,
-    }).setDepth(400);
+    }).setDepth(900);
+    this.blood = this.add.particles(0, 0, 'px', {
+      speed: { min: 40, max: 120 }, angle: { min: 200, max: 340 }, gravityY: 300, lifespan: 600, scale: { start: 1.6, end: 0.6 },
+      tint: 0x8a1010, emitting: false,
+    }).setDepth(900);
   }
 
-  makeTextures() {
-    if (this.textures.exists('c_dirt')) return;
-    const g = this.add.graphics();
-    g.fillStyle(0x4a3424).fillEllipse(8, 7, 16, 10).fillStyle(0x6a4a30).fillEllipse(6, 5, 8, 5);
-    g.fillStyle(0x2a1c12).fillRect(10, 7, 2, 2).fillRect(4, 8, 2, 1);
-    g.generateTexture('c_dirt', 16, 12); g.clear();
-    g.fillStyle(0x3a5a34).fillEllipse(8, 8, 16, 9).fillStyle(0x7aa060).fillCircle(5, 5, 3).fillCircle(10, 4, 3).fillCircle(12, 7, 2);
-    g.fillStyle(0xb8d890).fillRect(5, 4, 1, 1).fillRect(10, 3, 1, 1);
-    g.generateTexture('c_mold', 16, 13); g.clear();
-    g.lineStyle(1, 0xd8d8e8, 0.8);
-    for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; g.lineBetween(11, 11, 11 + Math.cos(a) * 10, 11 + Math.sin(a) * 10); }
-    [4, 7, 10].forEach((r) => g.strokeCircle(11, 11, r));
-    g.fillStyle(0x0a0608).fillEllipse(11, 11, 6, 5).fillCircle(11, 8, 2);
-    g.lineStyle(1, 0x0a0608, 1);
-    [-1, 1].forEach((s) => [[3, -2], [4, 0], [4, 2], [3, 4]].forEach(([dx, dy]) => g.lineBetween(11, 11, 11 + s * dx, 11 + dy - 1)));
-    g.generateTexture('c_web', 22, 22); g.clear();
-    g.fillStyle(0x2a3a22, 0.95).fillEllipse(13, 6, 26, 11).fillStyle(0x5a7a3a, 0.9).fillEllipse(11, 5, 18, 7);
-    g.fillStyle(0xb8d890, 0.8).fillEllipse(8, 4, 6, 2).fillRect(17, 6, 2, 1);
-    g.generateTexture('c_puddle', 26, 12); g.clear();
-    // паутина в углах и на стенах (без паука)
-    g.lineStyle(1, 0xd8d8e8, 0.7);
-    for (let i = 0; i <= 5; i++) { const a = (i / 5) * Math.PI / 2; g.lineBetween(0, 0, Math.cos(a) * 22, Math.sin(a) * 22); }
-    [7, 13, 19].forEach((r) => { g.beginPath(); for (let i = 0; i <= 5; i++) { const a = (i / 5) * Math.PI / 2; const rr = r - (i % 2) * 2; if (i) g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); else g.moveTo(rr, 0); } g.strokePath(); });
-    g.generateTexture('c_cobweb', 24, 24); g.destroy();
+  buildHero() {
+    this.hero = this.physics.add.sprite(START.x, START.y, this.heroId, 0).setOrigin(0.5, originY(this.heroId));
+    // хитбокс — только ноги
+    const f = this.hero.frame;
+    this.hero.body.setSize(22, 10).setOffset(f.width / 2 - 11, f.height * originY(this.heroId) - 9);
+    this.hero.play(`${this.heroId}_idle`);
+    this.physics.world.setBounds(FLOOR.x, FLOOR.y, FLOOR.w, FLOOR.h);
+    this.hero.setCollideWorldBounds(true);
+    this.physics.add.collider(this.hero, this.obstacles);
+    this.carry = null;                      // что несёт: { kind: 'trash' | 'bucket' | 'full' }
+    this.carryImg = this.add.image(0, 0, 'c_bag').setVisible(false).setScale(2);
+    this.ring = this.add.graphics().setDepth(1000);
+    this.hintT = txt(this, 0, 0, '', 7, '#ffe08a', { origin: 0.5, strokeThickness: 3 }).setDepth(1600).setVisible(false);
   }
 
   // ---------- МУЗЫКА ----------
@@ -196,377 +245,484 @@ export class CellarScene extends Phaser.Scene {
     if (!blob) { this.updateMusicLabel(); return; }
     const key = 'custom_m_cellar';
     const use = () => {
-      const buf = this.cache.audio.get(key);
-      const chart = buf?.getChannelData ? onsetChart(buf) : null;
-      if (!chart || chart.length < 16) { this.flashNote('В этом треке не нашлось ударов — играю встроенную'); return this.useBuiltin(); }
-      this.songKey = key; this.custom = true; this.chart = chart;
+      this.songKey = key; this.custom = true;
       this.updateMusicLabel();
-      if (fresh) this.flashNote(`Твоя музыка: ${chart.length} ударов метлой`);
-      if (fresh && this.state === 'result') this.again();
+      if (fresh) this.flashNote('Играет твоя музыка');
     };
     if (!fresh && this.cache.audio.exists(key)) return use();
     decodeInto(this.game, key, blob, (ok) => { if (!this.scene.isActive()) return; if (ok) use(); else this.flashNote('Не получилось прочитать файл'); });
   }
 
-  useBuiltin() {
-    this.songKey = 'm_cellar'; this.custom = false; this.chart = builtinChart();
-    this.updateMusicLabel();
-  }
+  useBuiltin() { this.songKey = 'm_cellar'; this.custom = false; this.updateMusicLabel(); }
 
   updateMusicLabel() {
-    this.musicT?.setText(this.custom ? '♪ твоя музыка' : '♪ шкатулка-играйка');
-    if (this.rulesMusic) this.rulesMusic.setText(`Сейчас играет: ${this.custom ? 'твоя музыка' : 'встроенная мелодия шкатулки'}`);
+    if (this.rulesMusic?.active) this.rulesMusic.setText(`Сейчас играет: ${this.custom ? 'твоя музыка' : 'встроенная мелодия шкатулки'}`);
   }
 
   flashNote(t) {
-    const n = txt(this, this.scale.width / 2, this.scale.height - 20, t, 8, '#6ff0e0', { origin: 0.5, strokeThickness: 2 }).setDepth(1100);
-    this.tweens.add({ targets: n, alpha: 0, delay: 2400, duration: 600, onComplete: () => n.destroy() });
+    const n = txt(this, this.scale.width / 2, this.scale.height - 30, t, 8, '#6ff0e0', { origin: 0.5, strokeThickness: 2 }).setScrollFactor(0).setDepth(2100);
+    this.tweens.add({ targets: n, alpha: 0, delay: 2000, duration: 600, onComplete: () => n.destroy() });
   }
 
   // ---------- ПРАВИЛА ----------
   showRules() {
-    const W = this.scale.width;
+    const SW = this.scale.width;
     this.state = 'rules';
-    const z = 1050, o = [];
-    o.push(this.add.rectangle(W / 2, 128, 380, 170, 0x07040c, 0.92).setStrokeStyle(1, 0xe0b040).setDepth(z));
-    o.push(txt(this, W / 2, 54, 'УБОРКА ПОД МУЗЫКУ', 12, '#e0b040', { origin: 0.5, bold: true }).setDepth(z + 1));
-    o.push(txt(this, W / 2, 68, 'Грязь ползёт по полу, паутина спускается с потолка. Бей метлой, когда она в золотом круге.\nКрыса — бей дважды. Лужа — держи клавишу, пока не ототрёшь. Длинная серия — раж!',
-      8, '#e8dccc', { origin: [0.5, 0], align: 'center', wrap: 370 }).setDepth(z + 1));
-    o.push(txt(this, W / 2, 110, '← или A — влево   ·   → или D — вправо   ·   ↑ или W — паутина', 9, '#6ff0e0', { origin: 0.5, bold: true }).setDepth(z + 1));
-    o.push(txt(this, W / 2, 122, 'Попал в такт — «Чисто!» и грязи в подвале меньше. Пропустил — грязи прибавилось.', 8, '#c8bcd0', { origin: [0.5, 0], wrap: 360, align: 'center' }).setDepth(z + 1));
-    this.rulesMusic = txt(this, W / 2, 158, '', 8, '#ffe08a', { origin: 0.5 }).setDepth(z + 1);
-    o.push(this.rulesMusic);
-    o.push(txt(this, W / 2, 174, 'L — своя музыка (mp3 с компьютера, остаётся только у тебя) · Delete — встроенная', 7, '#8a7e98', { origin: 0.5 }).setDepth(z + 1));
-    o.push(txt(this, W / 2, 198, 'Пробел или клик — начать', 9, '#ffe08a', { origin: 0.5, bold: true }).setDepth(z + 1));
+    const z = 2050, o = [];
+    const add = (obj) => { o.push(obj.setScrollFactor(0).setDepth(z + 1)); return obj; };
+    o.push(this.add.rectangle(SW / 2, 134, 440, 226, 0x07040c, 0.94).setStrokeStyle(1, 0xe0b040).setScrollFactor(0).setDepth(z));
+    add(txt(this, SW / 2, 30, 'ПОДВАЛ МАСТЕРА', 12, '#e0b040', { origin: 0.5, bold: true }));
+    add(txt(this, SW / 2, 44, `Гурьян орёт, беды сыплются со всех сторон. Продержись ${ROUND_S} секунд.\nКаждая брошенная беда растит «Срач». Дошёл до 100% — выгонят.`,
+      8, '#e8dccc', { origin: [0.5, 0], align: 'center', wrap: 420 }));
+    const rows = [
+      ['Грязь', 'встань рядом и держи E — выметешь, останется мешок'],
+      ['Мусор', 'E — взять, отнести в ЛЮК (внизу посередине), E — выбросить'],
+      ['Течь', 'ведро со стойки у стены (E) — под капающую бочку (E)'],
+      ['Полное ведро', 'когда наполнится — тоже в ЛЮК'],
+      ['Крыса', 'бежит жрать зерно — бей метлой: Пробел, J или клик'],
+    ];
+    rows.forEach(([a, b], i) => {
+      add(txt(this, SW / 2 - 204, 84 + i * 16, a, 8, '#6ff0e0', { bold: true }));
+      add(txt(this, SW / 2 - 118, 84 + i * 16, b, 8, '#c8bcd0'));
+    });
+    add(txt(this, SW / 2, 172, 'WASD или стрелки — ходить. В руках одна вещь, с ношей — медленнее.', 8, '#c8bcd0', { origin: 0.5 }));
+    this.rulesMusic = add(txt(this, SW / 2, 190, '', 8, '#ffe08a', { origin: 0.5 }));
+    add(txt(this, SW / 2, 204, 'L — своя музыка (mp3 с компьютера, остаётся только у тебя) · Delete — встроенная', 7, '#8a7e98', { origin: 0.5 }));
+    add(txt(this, SW / 2, 230, 'Пробел или клик — начать', 9, '#ffe08a', { origin: 0.5, bold: true }));
     this.rules = o;
     this.updateMusicLabel();
   }
 
-  startSong() {
-    this.rules?.forEach((r) => r.destroy()); this.rules = null; this.rulesMusic = null;
+  // ---------- РАУНД ----------
+  startRound() {
+    this.rules?.forEach((r) => r.destroy()); this.rules = null;
     this.state = 'play';
-    this.notes = this.chart.map((n) => ({ ...n, done: false, spr: null, stage: 0 }));
-    this.maxPoints = this.notes.reduce((sum, n) => sum + (n.kind === 'tap' ? 100 : 200), 0);
-    this.res = { perfect: 0, good: 0, ok: 0, miss: 0, combo: 0, best: 0, points: 0 };
-    this.holding = {};
-    this.fever = false;
-    this.spawnMess();
-    const dur = this.cache.audio.get(this.songKey)?.duration || 70;
-    const last = this.notes[this.notes.length - 1];
-    this.endAt = Math.min(dur, (last ? (last.end || last.t2 || last.t) : 60) + 2.5);
+    this.t0 = this.time.now;
+    this.chaos = 0; this.chaosSum = 0; this.chaosN = 0;
+    this.stats = { dirt: 0, trash: 0, rat: 0, leak: 0, full: 0 };
+    this.clearTasks();
+    this.nextSpawn = this.time.now + 2500;
+    this.nextOrder = 0;
     this.song?.destroy();
-    this.song = this.sound.add(this.songKey, { volume: 0.55 });
-    this.song.once('complete', () => { if (this.state === 'play') this.endSong(); });
+    this.song = this.sound.add(this.songKey, { volume: 0.5, loop: true });
     this.song.play();
     this.boxGlow.setAlpha(0.6);
-    this.noteFx = this.time.addEvent({ delay: 480, loop: true, callback: () => {
-      const n = txt(this, 115 + Phaser.Math.Between(-4, 4), 210, Phaser.Utils.Array.GetRandom(['♪', '♫']), 8, '#ffe08a', { origin: 0.5 }).setDepth(232);
-      this.tweens.add({ targets: n, y: 170, x: n.x + Phaser.Math.Between(-12, 12), alpha: 0, duration: 1400, onComplete: () => n.destroy() });
+    this.noteFx = this.time.addEvent({ delay: 520, loop: true, callback: () => {
+      const n = txt(this, this.boxPos.x + Phaser.Math.Between(-4, 4), this.boxPos.y, Phaser.Utils.Array.GetRandom(['♪', '♫']), 8, '#ffe08a', { origin: 0.5 }).setDepth(this.boxPos.y + 2);
+      this.tweens.add({ targets: n, y: n.y - 34, x: n.x + Phaser.Math.Between(-12, 12), alpha: 0, duration: 1400, onComplete: () => n.destroy() });
     } });
-    this.updateScore();
+    // пара бед сразу, чтобы не скучать
+    this.spawnTask('dirt'); this.spawnTask('dirt');
   }
 
-  songTime() { return this.song ? this.song.seek : 0; }
+  clearTasks() {
+    [...this.tasks].forEach((t) => this.removeTask(t));
+    this.dropCarry();
+    this.standBuckets.forEach((b) => b.setVisible(true));
+  }
 
-  // Подвал в начале засран: пятна на полу, паутина по стенам. Каждый точный удар убирает кусок грязи,
-  // каждый промах добавляет — к концу песни видно, как ты поработал.
-  spawnMess() {
-    this.messItems?.forEach((o) => o.destroy());
-    this.mess.clear();
-    this.messItems = [];
-    const rnd = new Phaser.Math.RandomDataGenerator(['mess']);
-    for (let i = 0; i < 46; i++) {
-      const o = this.add.image(rnd.between(14, 466), rnd.between(204, 264), rnd.frac() < 0.6 ? 'c_dirt' : 'c_mold')
-        .setScale(rnd.realInRange(1, 1.8)).setAlpha(0.8).setAngle(rnd.between(0, 360)).setDepth(6);
-      this.messItems.push(o);
+  elapsed() { return (this.time.now - this.t0) / 1000; }
+
+  // Новая беда: чем дальше, тем чаще и разнообразнее
+  spawnTask(kind) {
+    const e = this.elapsed();
+    if (!kind) {
+      const pool = ['dirt', 'dirt', 'rat'];
+      if (e > 8) pool.push('leak');
+      if (e > 30) pool.push('rat', 'leak');
+      kind = Phaser.Utils.Array.GetRandom(pool);
     }
-    for (let i = 0; i < 16; i++) {
-      const o = this.add.image(rnd.between(10, 470), rnd.between(14, 180), 'c_cobweb').setScale(rnd.realInRange(1, 1.6))
-        .setAngle(rnd.pick([0, 90, 180, 270])).setAlpha(0.5).setDepth(7);
-      this.messItems.push(o);
+    const free = (x, y) => !this.tasks.some((t) => Math.hypot(t.x - x, t.y - y) < 44)
+      && Math.hypot(HATCH.x - x, HATCH.y - y) > 50 && Math.hypot(SACKS.x - x, SACKS.y - y) > 50 && Math.hypot(MASTER_POS.x - x, MASTER_POS.y - y) > 40;
+    let t;
+    if (kind === 'dirt') {
+      let x, y, n = 0;
+      do { x = Phaser.Math.Between(50, W - 50); y = Phaser.Math.Between(118, H - 22); n++; } while (!free(x, y) && n < 30);
+      const img = this.add.image(x, y, Math.random() < 0.6 ? 'c_dirt' : 'c_mold').setScale(3.2).setDepth(-1);
+      t = { kind, x, y, img, progress: 0 };
+    } else if (kind === 'rat') {
+      if (this.tasks.filter((tt) => tt.kind === 'rat').length >= 3) return this.spawnTask('dirt');
+      const h = Phaser.Utils.Array.GetRandom(HOLES);
+      const img = this.add.sprite(h.x, h.y, 'wolf').setOrigin(0.5, 0.95).setScale(0.6).setTint(0xb0a498).play('wolf_walk').setDepth(h.y);
+      t = { kind, x: h.x, y: h.y, img, speed: Phaser.Math.Between(26, 36) + e * 0.25, eating: false, seed: Math.random() * 10 };
+      this.sfx('s_yelp', { volume: 0.25, rate: 2.4 });
+    } else if (kind === 'leak') {
+      const b = Phaser.Utils.Array.GetRandom(this.barrels.filter((bb) => !this.tasks.some((tt) => tt.barrel === bb)));
+      if (!b || this.tasks.filter((tt) => tt.kind === 'leak' && !tt.bucket).length >= 2) return this.spawnTask('dirt');
+      const puddle = this.add.image(b.x, b.y + 18, 'c_puddle').setScale(0.6).setDepth(-2);
+      const drip = this.add.particles(b.x + 8, b.y - 14, 'px', { speedY: { min: 30, max: 50 }, gravityY: 200, lifespan: 220, scale: 1.4, tint: 0x6a9ac8, frequency: 110 }).setDepth(b.y + 1);
+      t = { kind, x: b.x, y: b.y + 20, barrel: b, puddle, drip, bucket: null, fill: 0 };
+    } else return;
+    t.mark = txt(this, t.x, t.y - 30, '!', 12, '#ff6a5a', { origin: 0.5, bold: true, strokeThickness: 3 }).setDepth(1500);
+    this.tweens.add({ targets: t.mark, y: t.mark.y - 5, duration: 300, yoyo: true, repeat: -1 });
+    this.tasks.push(t);
+    this.order(kind);
+  }
+
+  order(kind, force = false) {
+    if (!force && this.time.now < this.nextOrder) return;
+    this.nextOrder = this.time.now + 2400;
+    this.masterSay(Phaser.Utils.Array.GetRandom(ORDERS[kind]));
+  }
+
+  removeTask(t) {
+    [t.img, t.mark, t.puddle, t.drip, t.bucket].forEach((o) => o?.destroy());
+    this.tasks = this.tasks.filter((x) => x !== t);
+  }
+
+  update(time, delta) {
+    const h = this.hero;
+    if (this.state !== 'play') {
+      h.setVelocity(0);
+      if (this.state === 'rules' || this.state === 'result' || this.state === 'intro') h.play(`${this.heroId}_idle`, true);
+      return;
     }
-  }
+    const dt = Math.min(delta, 50) / 1000;
+    // движение
+    const k = this.keys;
+    let vx = 0, vy = 0;
+    if (k.left.isDown || k.left2.isDown) vx -= 1;
+    if (k.right.isDown || k.right2.isDown) vx += 1;
+    if (k.up.isDown || k.up2.isDown) vy -= 1;
+    if (k.down.isDown || k.down2.isDown) vy += 1;
+    const sweeping = k.use.isDown ? this.sweepTarget() : null;
+    const sp = sweeping ? 0 : (this.carry ? 115 : 140);
+    const l = Math.hypot(vx, vy) || 1;
+    h.setVelocity((vx / l) * sp, (vy / l) * sp);
+    if (vx && !sweeping) h.setFlipX(vx < 0);
+    if (time > (h.lock || 0)) h.play(`${this.heroId}_${(vx || vy) && !sweeping ? 'walk' : 'idle'}`, true);
+    h.setDepth(h.y);
+    if (this.carry) this.carryImg.setPosition(h.x + (h.flipX ? -14 : 14), h.y - 40).setDepth(h.y + 1);
 
-  cleanOne(x, y) {
-    if (!this.messItems.length) return;
-    // убираем ближайшее к месту удара — грязь исчезает там, где метёшь
-    let bi = 0, bd = Infinity;
-    this.messItems.forEach((o, i) => { const d = Math.hypot(o.x - x, o.y - y) + Math.random() * 120; if (d < bd) { bd = d; bi = i; } });
-    const o = this.messItems.splice(bi, 1)[0];
-    this.dust.explode(5, o.x, o.y);
-    this.tweens.add({ targets: o, alpha: 0, scale: o.scale * 1.4, duration: 300, onComplete: () => o.destroy() });
-  }
-
-  dirtyOne(lane) {
-    const p = TARGET[lane];
-    const o = lane === 'U'
-      ? this.add.image(p.x + Phaser.Math.Between(-60, 60), Phaser.Math.Between(20, 150), 'c_cobweb').setScale(1.3).setAngle(Phaser.Math.RND.pick([0, 90, 180, 270])).setAlpha(0.55).setDepth(7)
-      : this.add.image(p.x + Phaser.Math.Between(-30, 30), Phaser.Math.Between(214, 260), 'c_dirt').setScale(1.6).setAlpha(0.85).setDepth(6);
-    this.messItems.push(o);
-  }
-
-  // ---------- ИГРА ----------
-  update() {
-    if (this.state !== 'play') return;
-    const t = this.songTime();
-    for (const n of this.notes) {
-      if (n.done) continue;
-      if (n.held) { this.updateHold(n, t); continue; }
-      const tt = n.stage ? n.t2 : n.t, left = tt - t;
-      if (!n.spr && left > TRAVEL) break;    // ноты идут по порядку — дальше пока рано
-      if (!n.spr) n.spr = this.makeNote(n);
-      const b = TARGET[n.lane];
-      let a = SPAWN[n.lane], k = 1 - left / TRAVEL;
-      if (n.stage) {                          // крыса после первого удара: отлетела и снова бежит
-        a = n.back; k = (t - n.hitAt) / Math.max(0.05, n.t2 - n.hitAt);
+    // подметание: держи E у грязи
+    if (sweeping) {
+      const t = sweeping;
+      t.progress += dt / 0.9;
+      if (time > (this.nextSweepFx || 0)) {
+        this.nextSweepFx = time + 200;
+        this.sfx('s_sweep', { volume: 0.5, vary: 0.3 });
+        this.dust.explode(6, t.x, t.y);
+        h.setFlipX(t.x < h.x);
+        h.play({ key: `${this.heroId}_attack`, frameRate: 40 }); h.lock = time + 200;
       }
-      if (n.kind === 'hold') k = Math.min(1, k);   // лужа растекается до метлы и ждёт
-      n.spr.setPosition(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k + (n.kind === 'rat' ? 6 : 0));
-      if (n.lane === 'U') n.thread.clear().lineStyle(1, 0xd8d8e8, 0.5).lineBetween(b.x, 0, n.spr.x, n.spr.y - 8);
-      else if (n.kind === 'tap') n.spr.setAngle(n.spr.angle + (n.lane === 'L' ? 6 : -6));
-      if (left < -WIN.ok) this.miss(n);
+      t.img.setScale(3.2 * (1 - t.progress * 0.7));
+      if (t.progress >= 1) this.doneDirt(t);
     }
-    // кольца пульсируют к ближайшей ноте; во время лужи — горят
-    Object.entries(this.rings).forEach(([k, r]) => {
-      if (this.holding[k]) { r.setScale(1.2).setStrokeStyle(2, 0x6ff0e0, 1); return; }
-      const next = this.notes.find((n) => !n.done && n.lane === k);
-      const d = next ? Math.abs((next.stage ? next.t2 : next.t) - t) : 9;
-      r.setScale(d < 0.25 ? 1 + (0.25 - d) * 1.4 : 1).setStrokeStyle(1.5, this.fever ? 0xff8a3a : 0xe0b040, d < 0.25 ? 1 : 0.5);
+
+    // беды тикают
+    let rate = 0;
+    for (const t of [...this.tasks]) {
+      if (t.kind === 'dirt') rate += MESS.dirt;
+      else if (t.kind === 'trash') rate += MESS.trash;
+      else if (t.kind === 'rat') rate += this.updateRat(t, dt);
+      else if (t.kind === 'leak') rate += this.updateLeak(t, dt);
+      else if (t.kind === 'full') rate += MESS.full;
+    }
+    this.chaos = Phaser.Math.Clamp(this.chaos + (rate - 1.2) * dt * 1.9, 0, 100);
+    this.chaosSum += this.chaos * dt; this.chaosN += dt;
+
+    // новые беды: в начале раз в ~4,5 с, к концу — раз в ~2 с
+    const e = this.elapsed();
+    if (time > this.nextSpawn) {
+      this.nextSpawn = time + Phaser.Math.Linear(4200, 2100, Math.min(1, e / ROUND_S)) * Phaser.Math.FloatBetween(0.8, 1.2);
+      if (this.tasks.length < 8) this.spawnTask();
+    }
+    this.drawHints();
+    this.updateHud();
+    if (this.chaos >= 100) this.endRound(false);
+    else if (e >= ROUND_S) this.endRound(true);
+  }
+
+  sweepTarget() {
+    if (this.carry) return null;
+    const h = this.hero;
+    let best = null, bd = 38;
+    this.tasks.forEach((t) => { if (t.kind !== 'dirt') return; const d = Math.hypot(t.x - h.x, t.y - h.y); if (d < bd) { bd = d; best = t; } });
+    return best;
+  }
+
+  doneDirt(t) {
+    this.stats.dirt++;
+    const { x, y } = t;
+    this.removeTask(t);
+    this.sfx('s_click', { volume: 0.4 });
+    this.chaos = Math.max(0, this.chaos - 3);
+    // остаётся мешок мусора — его в люк
+    const img = this.add.image(x, y + 6, 'c_bag').setOrigin(0.5, 1).setScale(2).setDepth(y);
+    this.tasks.push({ kind: 'trash', x, y, img });
+  }
+
+  updateRat(t, dt) {
+    const to = { x: SACKS.x - 34, y: SACKS.y };
+    const d = Math.hypot(to.x - t.x, to.y - t.y);
+    if (d > 4) {
+      // бежит к мешкам, петляя
+      const wob = Math.sin(this.time.now / 240 + t.seed) * 0.7;
+      const a = Math.atan2(to.y - t.y, to.x - t.x) + (d > 30 ? wob : 0);
+      t.x += Math.cos(a) * t.speed * dt; t.y += Math.sin(a) * t.speed * dt;
+      t.x = Phaser.Math.Clamp(t.x, FLOOR.x, FLOOR.x + FLOOR.w); t.y = Phaser.Math.Clamp(t.y, FLOOR.y, FLOOR.y + FLOOR.h);
+      t.img.setFlipX(Math.cos(a) < 0);
+    } else if (!t.eating) {
+      t.eating = true;
+      t.img.anims.stop();
+      t.img.setFlipX(false);
+      this.order('rat', true);
+    }
+    if (t.eating && Math.random() < dt * 3) this.dust.explode(2, t.x + 10, t.y - 4);
+    t.img.setPosition(t.x, t.y).setDepth(t.y);
+    t.mark.setPosition(t.x, t.y - 30);
+    return t.eating ? MESS.ratEat : MESS.rat;
+  }
+
+  updateLeak(t, dt) {
+    if (t.bucket) {
+      t.fill += dt / 4;                     // ведро наполняется
+      if (t.fill >= 1) {
+        // полное ведро — теперь его в люк, а бочку заткнули
+        const { x, y } = t;
+        this.stats.leak++;
+        this.removeTask(t);
+        const img = this.add.image(x + 8, y + 6, 'c_bucket_full').setOrigin(0.5, 1).setScale(1.4).setDepth(y);
+        this.tasks.push({ kind: 'full', x: x + 8, y, img });
+        this.order('full', true);
+      }
+      return 0.2;
+    }
+    t.puddle.setScale(Math.min(3.2, t.puddle.scale + dt * 0.12));
+    return MESS.leak;
+  }
+
+  near(x, y, r = 40) { return Math.hypot(x - this.hero.x, y - this.hero.y) < r; }
+
+  // E: взять / подставить / выбросить
+  use() {
+    const c = this.carry;
+    if (c) {
+      if ((c.kind === 'trash' || c.kind === 'full') && this.near(HATCH.x, HATCH.y, 50)) {
+        this.stats[c.kind]++;
+        this.sfx('s_splash', { volume: 0.5 });
+        this.dust.explode(10, HATCH.x, HATCH.y);
+        this.chaos = Math.max(0, this.chaos - 4);
+        if (c.kind === 'full') this.standBuckets.find((b) => !b.visible)?.setVisible(true);   // пустое ведро — обратно на стойку
+        this.dropCarry();
+        if (Math.random() < 0.3) this.masterSay(Phaser.Utils.Array.GetRandom(ORDERS.good));
+        return;
+      }
+      if (c.kind === 'bucket') {
+        const leak = this.leakNear();
+        if (leak) {
+          leak.bucket = this.add.image(leak.barrel.x + 8, leak.barrel.y + 26, 'c_bucket').setOrigin(0.5, 1).setScale(1.4).setDepth(leak.barrel.y + 26);
+          leak.mark?.setVisible(false);
+          this.sfx('s_metal', { volume: 0.4 });
+          this.dropCarry();
+          return;
+        }
+        if (this.near(STAND.x, STAND.y, 50)) { this.standBuckets.find((b) => !b.visible)?.setVisible(true); this.dropCarry(); return; }
+      }
+      this.flashNote(c.kind === 'bucket' ? 'Ведро — под капающую бочку или обратно на стойку' : 'Это — в ЛЮК, внизу посередине');
+      return;
+    }
+    // руки пустые: подобрать
+    const item = this.itemNear();
+    if (item) { this.takeCarry(item.kind); this.removeTask(item); return; }
+    if (this.near(STAND.x, STAND.y, 50)) {
+      const b = this.standBuckets.find((bb) => bb.visible);
+      if (b) { b.setVisible(false); this.takeCarry('bucket'); } else this.flashNote('Вёдра кончились — вылей полные в люк');
+    }
+  }
+
+  itemNear() { return this.tasks.find((t) => (t.kind === 'trash' || t.kind === 'full') && this.near(t.x, t.y, 36)); }
+  leakNear() { return this.tasks.find((t) => t.kind === 'leak' && !t.bucket && this.near(t.x, t.y, 44)); }
+
+  takeCarry(kind) {
+    this.carry = { kind };
+    this.carryImg.setTexture(CARRY_TEX[kind]).setVisible(true);
+    this.sfx('s_click', { volume: 0.5 });
+  }
+
+  dropCarry() { this.carry = null; this.carryImg?.setVisible(false); }
+
+  // Пробел / J / клик — метлой: крысы в радиусе удара дохнут
+  swing() {
+    const h = this.hero;
+    if (this.time.now < (this.nextSwing || 0)) return;
+    this.nextSwing = this.time.now + 320;
+    h.play({ key: `${this.heroId}_attack`, frameRate: 30 }); h.lock = this.time.now + 320;
+    this.sfx('s_swing', { volume: 0.5, vary: 0.3 });
+    const dir = h.flipX ? -1 : 1;
+    this.tasks.filter((t) => t.kind === 'rat').forEach((t) => {
+      const dx = t.x - h.x, dy = t.y - h.y;
+      if (Math.hypot(dx, dy * 1.4) < 60 && dx * dir > -16) {
+        this.stats.rat++;
+        this.blood.explode(12, t.x, t.y - 6);
+        this.sfx('s_yelp', { volume: 0.5, rate: 2.6 });
+        this.sfx('s_hit', { volume: 0.5 });
+        this.chaos = Math.max(0, this.chaos - 4);
+        this.add.ellipse(t.x, t.y, 12, 5, 0x5a0a0a, 0.7).setDepth(-4);
+        this.removeTask(t);
+      }
     });
-    if (t >= this.endAt) this.endSong();
   }
 
-  makeNote(n) {
-    if (n.lane === 'U') {
-      n.thread = this.add.graphics().setDepth(298);
-      return this.add.image(SPAWN.U.x, SPAWN.U.y, 'c_web').setDepth(299);
+  // подсказка над тем, с чем можно что-то сделать прямо сейчас
+  drawHints() {
+    const g = this.ring, c = this.carry;
+    g.clear();
+    let hint = null, at = null;
+    const dirt = this.sweepTarget();
+    if (dirt) {
+      hint = 'держи E — мести'; at = dirt;
+      g.lineStyle(2, 0x6ff0e0).beginPath().arc(dirt.x, dirt.y, 16, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, dirt.progress)).strokePath();
+    } else if (c && c.kind !== 'bucket' && this.near(HATCH.x, HATCH.y, 50)) { hint = 'E — в люк'; at = HATCH; }
+    else if (c?.kind === 'bucket') {
+      const l = this.leakNear();
+      if (l) { hint = 'E — подставить ведро'; at = l; } else if (this.near(STAND.x, STAND.y, 50)) { hint = 'E — вернуть ведро'; at = STAND; }
+    } else if (!c) {
+      const it = this.itemNear();
+      if (it) { hint = 'E — взять'; at = it; } else if (this.near(STAND.x, STAND.y, 50)) { hint = 'E — взять ведро'; at = STAND; }
     }
-    if (n.kind === 'rat') {
-      // крыса: серая, юркая (тот же зверь, что волк в лесу, только мелкий и облезлый)
-      return this.add.sprite(SPAWN[n.lane].x, SPAWN[n.lane].y, 'wolf').setOrigin(0.5, 0.95).setScale(0.46).setTint(0xb0a498)
-        .setFlipX(n.lane === 'R').setDepth(299).play('wolf_walk');
-    }
-    if (n.kind === 'hold') return this.add.image(SPAWN[n.lane].x, SPAWN[n.lane].y + 4, 'c_puddle').setDepth(297).setScale(1.6);
-    return this.add.image(SPAWN[n.lane].x, SPAWN[n.lane].y, Math.random() < 0.6 ? 'c_dirt' : 'c_mold').setDepth(299).setScale(1.3);
+    // ведро под течью: полоска наполнения
+    this.tasks.forEach((t) => {
+      if (t.kind === 'leak' && t.bucket) {
+        g.fillStyle(0x1a2030).fillRect(t.barrel.x - 4, t.barrel.y + 30, 24, 3).fillStyle(0x6ab0e0).fillRect(t.barrel.x - 4, t.barrel.y + 30, 24 * t.fill, 3);
+      }
+    });
+    this.hintT.setVisible(!!hint);
+    if (hint) this.hintT.setText(hint).setPosition(at.x, at.y - 22);
   }
 
-  swing(lane, rate = 34) {
-    this.hero.setFlipX(lane === 'L');
-    this.hero.play({ key: `${this.heroId}_attack`, frameRate: rate });
-    this.hero.once('animationcomplete', () => { if (!this.holding.L && !this.holding.R) this.hero.play(`${this.heroId}_idle`); });
+  // ---------- ТАБЛО ----------
+  buildHud() {
+    const SW = this.scale.width, z = 2000;
+    this.hud = [
+      this.add.rectangle(8, 8, 132, 26, 0x07040c, 0.7).setOrigin(0),
+      txt(this, 12, 9, 'Срач', 7, '#ffb0a0'),
+      this.add.rectangle(12, 24, 124, 6, 0x1a2030).setOrigin(0),
+    ];
+    this.chaosBar = this.add.rectangle(12, 24, 0, 6, 0x8ad040).setOrigin(0);
+    this.timerT = txt(this, SW - 10, 9, '', 9, '#ffe08a', { origin: [1, 0], bold: true });
+    this.carryT = txt(this, SW - 10, 25, '', 7, '#c8bcd0', { origin: [1, 0] });
+    [...this.hud, this.chaosBar, this.timerT, this.carryT].forEach((o, i) => o.setScrollFactor(0).setDepth(z + (i > 1 ? 2 : 1)).setVisible(false));
   }
 
-  press(lane) {
-    const t = this.songTime();
-    this.swing(lane);
-    this.sfx('s_sweep', { volume: 0.6, vary: 0.3 });
-    const n = this.notes.find((x) => !x.done && !x.held && x.lane === lane && Math.abs((x.stage ? x.t2 : x.t) - t) <= WIN.ok);
-    if (!n) { this.rings[lane].setStrokeStyle(1.5, 0xff5050, 1); return; }
-    const dt = Math.abs((n.stage ? n.t2 : n.t) - t);
-    if (n.kind === 'hold') {                  // лужа: попал в начало — теперь держи
-      this.hit(n, dt);
-      n.held = true; n.holdFrom = t; this.holding[lane] = n;
-      return;
-    }
-    if (n.kind === 'rat' && !n.stage) {       // крыса: первый удар отбрасывает, второй добивает
-      this.hit(n, dt);
-      n.stage = 1; n.hitAt = t;
-      const b = TARGET[lane], out = lane === 'L' ? -1 : 1;
-      n.back = { x: b.x + out * 46, y: b.y };
-      this.sfx('s_yelp', { volume: 0.35, rate: 2.2 });
-      this.tweens.add({ targets: n.spr, angle: out * 25, yoyo: true, duration: 120 });
-      return;
-    }
-    this.hit(n, dt);
-    if (n.kind === 'rat') this.sfx('s_yelp', { volume: 0.45, rate: 2.6 });
-    this.finishNote(n);
-  }
+  showHud(on) { [...this.hud, this.chaosBar, this.timerT, this.carryT].forEach((o) => o.setVisible(on)); }
 
-  release(lane) {
-    const n = this.holding[lane];
-    if (!n || n.done) return;
-    const t = this.songTime();
-    if (t >= n.end - 0.15) return this.finishHold(n, 1);
-    this.finishHold(n, (t - n.holdFrom) / (n.end - n.holdFrom));
+  updateHud() {
+    if (!this.timerT.visible) this.showHud(true);
+    const c = this.chaos / 100;
+    this.chaosBar.width = 124 * c;
+    this.chaosBar.fillColor = c > 0.75 ? 0xff4a3a : c > 0.45 ? 0xffb040 : 0x8ad040;
+    this.timerT.setText(`${Math.max(0, Math.ceil(ROUND_S - this.elapsed()))} с`);
+    this.carryT.setText(this.carry ? `В руках: ${CARRY_NAME[this.carry.kind]}` : '');
+    if (c > 0.75 && this.time.now > (this.nextBad || 0)) { this.nextBad = this.time.now + 5000; this.masterSay(Phaser.Utils.Array.GetRandom(ORDERS.bad)); }
   }
-
-  updateHold(n, t) {
-    const k = Phaser.Math.Clamp((t - n.holdFrom) / (n.end - n.holdFrom), 0, 1);
-    n.spr.setScale(1.6 * (1 - k) + 0.2);
-    if (Math.random() < 0.5) this.dust.explode(1, n.spr.x + Phaser.Math.Between(-10, 10), n.spr.y);
-    if (this.time.now > (n.nextScrub || 0)) { n.nextScrub = this.time.now + 140; this.sfx('s_sweep', { volume: 0.35, rate: 1.4, vary: 0.3 }); this.swing(n.lane, 40); }
-    if (t >= n.end) this.finishHold(n, 1);
-  }
-
-  // Лужу отмыли целиком (frac = 1) или бросили на полпути
-  finishHold(n, frac) {
-    const r = this.res;
-    this.holding[n.lane] = null;
-    r.points += Math.round(100 * frac);
-    if (frac >= 1) { this.pop(n.lane, 'Отмыто!', '#6ff0e0'); this.cleanOne(TARGET[n.lane].x, TARGET[n.lane].y); }
-    else { r.combo = 0; this.pop(n.lane, 'Бросил', '#c8a080'); }
-    this.finishNote(n);
-    this.hero.play(`${this.heroId}_idle`);
-    this.updateScore();
-  }
-
-  finishNote(n) {
-    n.done = true;
-    n.spr?.destroy(); n.thread?.destroy();
-  }
-
-  hit(n, dt) {
-    const r = this.res, p = TARGET[n.lane];
-    const kind = dt <= WIN.perfect ? 'perfect' : dt <= WIN.good ? 'good' : 'ok';
-    r[kind]++;
-    r.points += { perfect: 100, good: 60, ok: 25 }[kind];
-    if (kind === 'ok') r.combo = 0; else r.combo++;
-    r.best = Math.max(r.best, r.combo);
-    this.pop(n.lane, { perfect: 'Чисто!', good: 'Норм', ok: 'Криво' }[kind], { perfect: '#6ff0e0', good: '#ffe08a', ok: '#c8a080' }[kind]);
-    this.dust.explode(kind === 'perfect' ? 18 : 9, p.x, p.y);
-    if (kind !== 'ok') this.cleanOne(p.x, p.y);
-    // отдача: герой «пружинит», точный удар чуть трясёт подвал
-    this.tweens.add({ targets: this.hero, scaleX: 1.08, scaleY: 0.94, duration: 60, yoyo: true });
-    if (kind === 'perfect') this.cameras.main.shake(60, 0.003);
-    this.setFever(r.combo >= 16);
-    if (r.combo && r.combo % 20 === 0) this.masterSay(Phaser.Utils.Array.GetRandom(QUIPS.combo));
-    this.updateScore();
-  }
-
-  miss(n) {
-    const r = this.res;
-    r.miss++; r.combo = 0;
-    this.setFever(false);
-    this.sfx('s_splat', { volume: 0.5 });
-    this.dirtyOne(n.lane);
-    this.pop(n.lane, n.kind === 'rat' ? 'Удрала!' : 'Мимо', '#ff7070');
-    if (Math.random() < 0.35) this.masterSay(Phaser.Utils.Array.GetRandom(QUIPS.miss));
-    this.finishNote(n);
-    this.updateScore();
-  }
-
-  pop(lane, label, color) {
-    const p = TARGET[lane];
-    const f = txt(this, p.x, p.y - 22, label, 8, color, { origin: 0.5, bold: true, strokeThickness: 3 }).setDepth(960);
-    this.tweens.add({ targets: f, y: f.y - 14, alpha: 0, duration: 600, onComplete: () => f.destroy() });
-  }
-
-  // Раж: длинная серия — факелы вспыхивают, мастер пританцовывает
-  setFever(on) {
-    if (on === this.fever) return;
-    this.fever = on;
-    this.torchGlows.forEach((l) => l.setTint(on ? 0xff5a20 : 0xff9a40).setScale(on ? 3.4 : 2.6));
-    this.master.play(on ? 'merchant_walk' : 'merchant_idle');
-    if (on) {
-      this.masterSay('Ох, пошла жара!');
-      const t = txt(this, this.scale.width / 2, 56, 'РАЖ!', 12, '#ff8a3a', { origin: 0.5, pixel: true, strokeThickness: 3 }).setDepth(960);
-      this.tweens.add({ targets: t, scale: 1.6, alpha: 0, duration: 900, onComplete: () => t.destroy() });
-    }
-  }
-
-  updateScore() {
-    const total = this.notes?.length || 1, done = this.notes ? this.notes.filter((n) => n.done).length : 0;
-    this.scoreT.setText(`Чистота: ${this.pct()}%  ·  ${done}/${total}`);
-    this.comboT.setText(this.res.combo >= 5 ? `x${this.res.combo}` : '').setColor(this.fever ? '#ff8a3a' : '#6ff0e0');
-  }
-
-  pct() { return Math.min(100, Math.round(this.res.points / Math.max(1, this.maxPoints || 1) * 100)); }
 
   masterSay(str) {
-    if (this.masterText?.active) return;
-    const t = this.masterText = txt(this, this.master.x + 6, 150, str, 7, '#ffd8a0', { origin: 0.5, strokeThickness: 3, wrap: 120, align: 'center' }).setDepth(970);
-    this.tweens.add({ targets: t, alpha: 0, delay: 1400, duration: 400, onComplete: () => t.destroy() });
+    this.masterText?.destroy();
+    const t = this.masterText = txt(this, this.master.x, this.master.y - 104, str, 7, '#ffd8a0', { origin: 0.5, strokeThickness: 3, wrap: 160, align: 'center' }).setDepth(1700);
+    this.master.setFlipX(this.hero.x < this.master.x);
+    this.tweens.add({ targets: t, alpha: 0, delay: 1800, duration: 400, onComplete: () => t.destroy() });
   }
 
-  endSong() {
+  pct() { return this.chaosN ? Math.round(100 - this.chaosSum / this.chaosN) : 0; }
+
+  endRound(survived) {
     this.state = 'over';
-    this.notes.forEach((n) => { n.spr?.destroy(); n.thread?.destroy(); if (!n.done) { n.done = true; this.res.miss++; } });
-    this.updateScore();
+    this.survived = survived;
+    this.hero.setVelocity(0);
+    this.hero.play(`${this.heroId}_idle`);
     this.noteFx?.remove();
     this.boxGlow.setAlpha(0);
-    if (this.song?.isPlaying) {
-      const s = this.song;
-      this.tweens.add({ targets: s, volume: 0, duration: 900, onComplete: () => s.stop() });
-    }
-    this.comboT.setText('');
-    if (this.first && !this.barrelDone) { this.barrelDone = true; this.time.delayedCall(800, () => this.barrelScene()); }
-    else this.time.delayedCall(800, () => this.showResult());
+    this.hintT.setVisible(false); this.ring.clear();
+    this.showHud(false);
+    if (this.song?.isPlaying) { const s = this.song; this.tweens.add({ targets: s, volume: 0, duration: 900, onComplete: () => s.stop() }); }
+    if (!survived) {
+      this.cameras.main.shake(300, 0.01);
+      this.masterSay('ВСЁ! Хватит! Пошли вон из моего подвала!');
+    } else this.masterSay('Стоп! Хорош. Дай гляну...');
+    this.tasks.forEach((t) => t.mark?.setVisible(false));
+    if (this.first && !this.barrelDone) { this.barrelDone = true; this.time.delayedCall(1400, () => this.barrelScene()); }
+    else this.time.delayedCall(1400, () => this.showResult());
   }
 
   // Метла задевает бочку «Покоя» — а в ней Гниль
   barrelScene() {
-    const h = this.hero;
-    h.setFlipX(false);
-    this.tweens.add({ targets: h, x: BARREL.x - 52, duration: 700, onStart: () => h.play(`${this.heroId}_walk`), onComplete: () => {
+    const h = this.hero, B = ROT_BARREL;
+    h.body.enable = false;
+    h.setFlipX(h.x > B.x - 44);
+    this.tweens.add({ targets: h, x: B.x - 44, y: B.y + 34, duration: 1000, onStart: () => h.play(`${this.heroId}_walk`), onUpdate: () => h.setDepth(h.y), onComplete: () => {
+      h.setFlipX(false);
       h.play({ key: `${this.heroId}_attack`, frameRate: 20 });
       this.time.delayedCall(260, () => {
         this.sfx('s_barrel', { volume: 0.9 });
         this.cameras.main.shake(300, 0.012);
-        this.barrel.setVisible(false); this.stamp.setVisible(false);
-        this.add.particles(BARREL.x, BARREL.y - 30, 'px', {
+        this.rotBarrel.setVisible(false); this.stamp.setVisible(false);
+        this.add.particles(B.x, B.y - 24, 'px', {
           speed: { min: 60, max: 180 }, angle: { min: 200, max: 340 }, gravityY: 400, lifespan: 900,
           scale: { start: 2.4, end: 1.2 }, tint: [0x6a4a2a, 0x4a3018, 0x8a6a3a], emitting: false,
-        }).setDepth(400).explode(30);
+        }).setDepth(900).explode(30);
         this.spillRot();
         h.play(`${this.heroId}_idle`);
-        this.time.delayedCall(1200, () => playLines(this.dialogue, this.heroId, CELLAR.barrel, () => this.showResult()));
+        this.time.delayedCall(1200, () => playLines(this.dialogue, this.heroId, CELLAR.barrel, () => { h.body.enable = true; this.showResult(); }));
       });
     } });
   }
 
   // Лужа Гнили: растёт, светится, в ней что-то шевелится
   spillRot() {
-    const pool = this.add.graphics().setDepth(210);
-    const glow = this.add.image(BARREL.x, BARREL.y + 10, 'glow').setScale(0.5).setTint(0x6aff4a).setAlpha(0).setBlendMode('ADD').setDepth(211);
+    const B = { x: ROT_BARREL.x, y: ROT_BARREL.y + 16 };
+    const pool = this.add.graphics().setDepth(B.y - 4);
+    const glow = this.add.image(B.x, B.y, 'glow').setScale(0.5).setTint(0x6aff4a).setAlpha(0).setBlendMode('ADD').setDepth(B.y - 3);
     this.tweens.add({ targets: glow, scale: 3, alpha: 0.5, duration: 1500 });
-    const st = { r: 4 };
-    this.tweens.add({ targets: st, r: 1, duration: 1500, ease: 'Quad.out', onUpdate: (tw) => {
+    this.tweens.addCounter({ from: 0, to: 1, duration: 1500, ease: 'Quad.out', onUpdate: (tw) => {
       const k = tw.getValue();
-      pool.clear().fillStyle(0x1a4a14, 0.95).fillEllipse(BARREL.x, BARREL.y + 8, 30 + 80 * k, 10 + 22 * k)
-        .fillStyle(0x4ab038, 0.9).fillEllipse(BARREL.x - 4, BARREL.y + 6, 20 + 62 * k, 6 + 14 * k)
-        .fillStyle(0xaaff7a, 0.7).fillEllipse(BARREL.x - 10, BARREL.y + 4, 8 + 14 * k, 2 + 3 * k);
+      pool.clear().fillStyle(0x1a4a14, 0.95).fillEllipse(B.x, B.y, 30 + 80 * k, 10 + 22 * k)
+        .fillStyle(0x4ab038, 0.9).fillEllipse(B.x - 4, B.y - 2, 20 + 62 * k, 6 + 14 * k)
+        .fillStyle(0xaaff7a, 0.7).fillEllipse(B.x - 10, B.y - 4, 8 + 14 * k, 2 + 3 * k);
     } });
-    const worms = this.add.graphics().setDepth(212);
+    const worms = this.add.graphics().setDepth(B.y - 2);
     this.time.addEvent({ delay: 40, loop: true, callback: () => {
       const t = this.time.now / 1000;
       worms.clear().lineStyle(2, 0x8aff5a, 0.9);
       for (let i = 0; i < 4; i++) {
-        const x0 = BARREL.x - 30 + i * 18, y0 = BARREL.y + 10;
+        const x0 = B.x - 30 + i * 18, y0 = B.y + 2;
         worms.beginPath(); worms.moveTo(x0, y0);
         for (let s = 1; s <= 6; s++) worms.lineTo(x0 + Math.sin(t * 4 + i + s) * 3 * s / 3, y0 - s * 4 * Math.min(1, t % 3 + 0.4));
         worms.strokePath();
       }
     } });
-    this.add.particles(BARREL.x, BARREL.y + 6, 'px', {
+    this.add.particles(B.x, B.y, 'px', {
       x: { min: -36, max: 36 }, speedY: { min: -20, max: -6 }, lifespan: 1200, scale: { start: 1.4, end: 0.3 },
       alpha: { start: 0.9, end: 0 }, tint: [0x9aff6a, 0x3aa040], blendMode: 'ADD', frequency: 70,
-    }).setDepth(213);
+    }).setDepth(B.y - 1);
   }
 
   showResult() {
-    const W = this.scale.width, r = this.res, pct = this.pct();
+    const SW = this.scale.width, s = this.stats, pct = this.pct();
     this.state = 'result';
-    const grade = CELLAR.grades.find(([min]) => pct >= min)[1];
-    const z = 1050;
+    const grade = this.survived ? CELLAR.grades.find(([min]) => pct >= min)[1] : 'Выгнал бы к чертям, да кто ж ещё за такие деньги полезет. Держите медяк.';
+    const z = 2050;
+    const add = (o) => o.setScrollFactor(0).setDepth(z + 1);
     this.resultObjs = [
-      this.add.rectangle(W / 2, 120, 340, 140, 0x07040c, 0.92).setStrokeStyle(1, 0xe0b040).setDepth(z),
-      txt(this, W / 2, 62, `Чистота подвала: ${pct}%`, 12, '#e0b040', { origin: 0.5, bold: true }).setDepth(z + 1),
-      txt(this, W / 2, 84, `Чисто: ${r.perfect} · Норм: ${r.good} · Криво: ${r.ok} · Мимо: ${r.miss} · Лучшая серия: ${r.best}`, 8, '#e8dccc', { origin: 0.5 }).setDepth(z + 1),
-      txt(this, W / 2, 108, `${MASTER}: «${grade}»`, 8, '#ffd8a0', { origin: 0.5, wrap: 310, align: 'center' }).setDepth(z + 1),
-      txt(this, W / 2, 150, 'R — ещё раз · L — под свою музыку · Пробел — выйти в город', 8, '#ffe08a', { origin: 0.5 }).setDepth(z + 1),
+      this.add.rectangle(SW / 2, 120, 380, 140, 0x07040c, 0.94).setStrokeStyle(1, 0xe0b040).setScrollFactor(0).setDepth(z),
+      add(txt(this, SW / 2, 62, this.survived ? `Порядок в подвале: ${pct}%` : 'Выгнали! Срач победил', 12, '#e0b040', { origin: 0.5, bold: true })),
+      add(txt(this, SW / 2, 84, `Выметено: ${s.dirt} · мусора в люк: ${s.trash} · крыс: ${s.rat} · течей: ${s.leak} · вёдер: ${s.full}`, 8, '#e8dccc', { origin: 0.5 })),
+      add(txt(this, SW / 2, 110, `${MASTER}: «${grade}»`, 8, '#ffd8a0', { origin: 0.5, wrap: 350, align: 'center' })),
+      add(txt(this, SW / 2, 154, 'R — ещё раз · L — своя музыка · Пробел — выйти в город', 8, '#ffe08a', { origin: 0.5 })),
     ];
   }
 
-  // Ещё раз: убрать итоги, вернуть героя на место, снова правила
+  // Ещё раз: убрать итоги и беды, снова правила
   again() {
     this.resultObjs?.forEach((o) => o.destroy()); this.resultObjs = null;
-    this.hero.setPosition(HERO.x, HERO.y).setFlipX(false).play(`${this.heroId}_idle`);
+    this.clearTasks();
+    this.hero.setPosition(START.x, START.y).setFlipX(false);
     this.showRules();
   }
 
   exit() {
     this.state = 'leaving';
-    const pct = this.pct(), first = this.first;
+    const pct = this.survived ? this.pct() : 5, first = this.first;
     this.cameras.main.fadeOut(500);
     this.cameras.main.once('camerafadeoutcomplete', () => {
       this.scene.stop();
