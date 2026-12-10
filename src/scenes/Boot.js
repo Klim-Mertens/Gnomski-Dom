@@ -43,6 +43,7 @@ export class BootScene extends Phaser.Scene {
 
   create() {
     buildFxTextures(this);
+    this.registry.set('booted', true);   // меню разработчика (F9) доступно после загрузки
     this.makeAnims();
     const W = this.scale.width, H = this.scale.height;
     this.children.removeAll();

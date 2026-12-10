@@ -1012,6 +1012,7 @@ export class FieldScene extends Phaser.Scene {
 
   hurtPlayer(dmg, from) {
     if (this.dodging || this.dead || this.time.now < this.invuln) return;
+    if (this.registry.get('devGod')) return;   // бессмертие из меню разработчика (F9)
     const st = this.st, p = this.player;
     dmg = Math.max(1, Math.round(dmg));
     if (from && this.blockCovers(from.x, from.y - 24)) {

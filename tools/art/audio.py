@@ -736,6 +736,24 @@ def sfx_barrel():
     return wood + ring + goo
 
 
+
+def sfx_avalanche():
+    """Лавина: нарастающий низкий гул, потом обвал."""
+    L = int(3.4 * SR); t = np.arange(L) / SR
+    swell = np.clip(t / 2.3, 0, 1) ** 2 * np.exp(-np.maximum(t - 2.4, 0) * 2.2)
+    x = lp(rng.normal(0, 1, L), 140) * swell * 2.2 + bp(rng.normal(0, 1, L), 300, 1500) * swell * 0.4
+    crash = np.zeros(L); i = int(2.3 * SR)
+    fall = sfx_snow_fall(); crash[i:i + len(fall)] += fall[:L - i] * 1.2
+    return x + crash
+
+
+def sfx_wind_gust():
+    """Порыв ветра: свистящий взлёт и спад."""
+    L = int(2.4 * SR); t = np.arange(L) / SR
+    e = np.sin(np.pi * np.clip(t / 2.3, 0, 1)) ** 2
+    return (bp(rng.normal(0, 1, L), 400, 1400) * 0.8 + bp(rng.normal(0, 1, L), 1800, 3200) * 0.35) * e
+
+
 def build():
     music = {"m_title": theme_title, "m_forest": theme_forest, "m_battle": theme_battle,
              "m_campfire": theme_campfire, "m_bottles": theme_bottles,
@@ -757,7 +775,8 @@ def build():
            "s_groan": sfx_groan, "s_hurt": sfx_hurt, "s_death": sfx_death, "s_click": sfx_click,
            "s_rage": sfx_rage, "s_fire": sfx_fire_loop, "s_heal": sfx_heal, "s_throw": lambda: sfx_swing() * 0.6}
     sfx.update({"s_crowd": sfx_crowd_loop, "s_door": sfx_door, "s_snow_step": sfx_snow_step, "s_snow_crack": sfx_snow_crack,
-                "s_snow_fall": sfx_snow_fall, "s_wind": sfx_wind_loop, "s_sweep": sfx_sweep, "s_splat": sfx_splat, "s_barrel": sfx_barrel})
+                "s_snow_fall": sfx_snow_fall, "s_wind": sfx_wind_loop, "s_sweep": sfx_sweep, "s_splat": sfx_splat, "s_barrel": sfx_barrel,
+                "s_avalanche": sfx_avalanche, "s_wind_gust": sfx_wind_gust})
     for name, fn in sfx.items():
         if only and name not in only:
             continue

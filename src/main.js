@@ -14,6 +14,7 @@ import { FortressScene } from './scenes/Fortress.js';
 import { ChapterScene } from './scenes/Chapter.js';
 import { SnowScene } from './scenes/Snow.js';
 import { CellarScene } from './scenes/Cellar.js';
+import { DevScene, toggleDev } from './scenes/Dev.js';
 
 // Внутреннее разрешение 480x270 — растягивается до экрана ровно в целое число раз.
 // Ждём загрузки шрифтов, иначе первый текст отрисуется запасным шрифтом
@@ -33,11 +34,16 @@ const game = new Phaser.Game({
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   physics: { default: 'arcade', arcade: { debug: false } },
   input: { gamepad: true },
-  scene: [BootScene, IntroScene, TitleScene, ChapterScene, ForestScene, CityScene, FortressScene, HudScene, BottlesScene, MapScene, SnowScene, CellarScene],
+  scene: [BootScene, IntroScene, TitleScene, ChapterScene, ForestScene, CityScene, FortressScene, HudScene, BottlesScene, MapScene, SnowScene, CellarScene, DevScene],
 });
 
 // Для отладки из консоли браузера: window.game.scene.getScene('Forest')
 window.game = game;
+
+// Меню разработчика: F9 или Ё (` ) — прыжок в любую главу и мини-игру
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'F9' || e.code === 'Backquote') { e.preventDefault(); toggleDev(game); }
+});
 
 // Защита от случайного закрытия вкладки: Ctrl — щит, а Ctrl+W браузер не даёт перехватить.
 // Пока идёт игра в локации, браузер переспросит «Покинуть сайт?».

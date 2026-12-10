@@ -42,7 +42,7 @@ export class TitleScene extends Phaser.Scene {
     txt(this, W / 2, 219, '← → выбрать героя.  Двое других пойдут спутниками.', 8, '#c8b8a8', { origin: 0.5 });
     txt(this, W / 2, 233, contLabel, 8, '#e0b040', { origin: 0.5 });
     txt(this, W / 2, 249, 'WASD — ходить · Shift — бег · Пробел — перекат · ЛКМ/J — удар (держи — сильный) · Ctrl/ПКМ/F — щит', 7, '#8a7e98', { origin: 0.5 });
-    txt(this, W / 2, 261, '1-3 — сменить героя · X/колесо — оружие · R — ярость · E — действие · Tab — карта · M — звук', 7, '#8a7e98', { origin: 0.5 });
+    txt(this, W / 2, 261, '1-3 — сменить героя · X/колесо — оружие · R — ярость · E — действие · Tab — карта · M — звук · F9 — меню разработчика', 7, '#8a7e98', { origin: 0.5 });
 
     const k = this.input.keyboard;
     k.on('keydown-LEFT', () => { this.sel = (this.sel + 2) % 3; this.refresh(); });

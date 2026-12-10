@@ -72,6 +72,10 @@ export class CellarScene extends Phaser.Scene {
       const lane = { ArrowLeft: 'L', KeyA: 'L', ArrowRight: 'R', KeyD: 'R', ArrowUp: 'U', KeyW: 'U' }[e.code];
       if (lane && this.state === 'play') this.press(lane);
     });
+    this.input.keyboard.on('keyup', (e) => {
+      const lane = { ArrowLeft: 'L', KeyA: 'L', ArrowRight: 'R', KeyD: 'R', ArrowUp: 'U', KeyW: 'U' }[e.code];
+      if (lane && this.state === 'play') this.release(lane);
+    });
     this.input.on('pointerdown', () => {
       if (this.dialogue.active) this.dialogue.next();
       else if (this.state === 'rules') this.startSong();
@@ -121,10 +125,11 @@ export class CellarScene extends Phaser.Scene {
     this.stamp = txt(this, BARREL.x, BARREL.y - 24, '«ПОКОЙ»', 6, '#f0d890', { origin: 0.5, bold: true, strokeThickness: 2, stroke: '#3a1a0a' }).setDepth(BARREL.y + 1).setAngle(-6);
 
     // факелы
-    [[120, 70], [360, 70]].forEach(([x, y]) => {
+    this.torchGlows = [[120, 70], [360, 70]].map(([x, y]) => {
       this.add.image(x, y, 'torch').setOrigin(0.5, 1).setDepth(10);
       const l = this.add.image(x, y - 14, 'glow').setScale(2.6).setTint(0xff9a40).setAlpha(0.45).setBlendMode('ADD').setDepth(11);
-      this.tweens.add({ targets: l, alpha: 0.3, scale: 2.4, duration: 180, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+      this.tweens.add({ targets: l, alpha: 0.3, duration: 180, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+      return l;
     });
 
     // мастер и его шкатулка-играйка
@@ -151,7 +156,7 @@ export class CellarScene extends Phaser.Scene {
 
     // табло
     this.scoreT = txt(this, W - 10, 8, '', 8, '#ffe08a', { origin: [1, 0] }).setDepth(950);
-    this.comboT = txt(this, W / 2, 36, '', 12, '#6ff0e0', { origin: 0.5, pixel: true, strokeThickness: 3 }).setDepth(950);
+    this.comboT = txt(this, W - 10, 22, '', 12, '#6ff0e0', { origin: [1, 0], pixel: true, strokeThickness: 3 }).setDepth(950);
     this.musicT = txt(this, 10, 8, '', 7, '#8a7e98').setDepth(950);
     this.dust = this.add.particles(0, 0, 'px', {
       speed: { min: 20, max: 90 }, lifespan: 500, scale: { start: 2, end: 0 }, tint: [0x8a7a6a, 0x5a4a3a, 0xc8b8a0],
@@ -174,7 +179,15 @@ export class CellarScene extends Phaser.Scene {
     g.fillStyle(0x0a0608).fillEllipse(11, 11, 6, 5).fillCircle(11, 8, 2);
     g.lineStyle(1, 0x0a0608, 1);
     [-1, 1].forEach((s) => [[3, -2], [4, 0], [4, 2], [3, 4]].forEach(([dx, dy]) => g.lineBetween(11, 11, 11 + s * dx, 11 + dy - 1)));
-    g.generateTexture('c_web', 22, 22); g.destroy();
+    g.generateTexture('c_web', 22, 22); g.clear();
+    g.fillStyle(0x2a3a22, 0.95).fillEllipse(13, 6, 26, 11).fillStyle(0x5a7a3a, 0.9).fillEllipse(11, 5, 18, 7);
+    g.fillStyle(0xb8d890, 0.8).fillEllipse(8, 4, 6, 2).fillRect(17, 6, 2, 1);
+    g.generateTexture('c_puddle', 26, 12); g.clear();
+    // паутина в углах и на стенах (без паука)
+    g.lineStyle(1, 0xd8d8e8, 0.7);
+    for (let i = 0; i <= 5; i++) { const a = (i / 5) * Math.PI / 2; g.lineBetween(0, 0, Math.cos(a) * 22, Math.sin(a) * 22); }
+    [7, 13, 19].forEach((r) => { g.beginPath(); for (let i = 0; i <= 5; i++) { const a = (i / 5) * Math.PI / 2; const rr = r - (i % 2) * 2; if (i) g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); else g.moveTo(rr, 0); } g.strokePath(); });
+    g.generateTexture('c_cobweb', 24, 24); g.destroy();
   }
 
   // ---------- МУЗЫКА ----------
@@ -217,10 +230,10 @@ export class CellarScene extends Phaser.Scene {
     const z = 1050, o = [];
     o.push(this.add.rectangle(W / 2, 128, 380, 170, 0x07040c, 0.92).setStrokeStyle(1, 0xe0b040).setDepth(z));
     o.push(txt(this, W / 2, 54, 'УБОРКА ПОД МУЗЫКУ', 12, '#e0b040', { origin: 0.5, bold: true }).setDepth(z + 1));
-    o.push(txt(this, W / 2, 70, 'Грязь и плесень ползут к тебе по полу, паутина спускается с потолка.\nМахни метлой, когда она в золотом круге — ровно в такт музыке.',
-      8, '#e8dccc', { origin: [0.5, 0], align: 'center', wrap: 360 }).setDepth(z + 1));
+    o.push(txt(this, W / 2, 68, 'Грязь ползёт по полу, паутина спускается с потолка. Бей метлой, когда она в золотом круге.\nКрыса — бей дважды. Лужа — держи клавишу, пока не ототрёшь. Длинная серия — раж!',
+      8, '#e8dccc', { origin: [0.5, 0], align: 'center', wrap: 370 }).setDepth(z + 1));
     o.push(txt(this, W / 2, 110, '← или A — влево   ·   → или D — вправо   ·   ↑ или W — паутина', 9, '#6ff0e0', { origin: 0.5, bold: true }).setDepth(z + 1));
-    o.push(txt(this, W / 2, 122, 'Попал в такт — «Чисто!». Чуть раньше или позже — «Норм». Пропустил — грязь остаётся на полу.', 8, '#c8bcd0', { origin: [0.5, 0], wrap: 360, align: 'center' }).setDepth(z + 1));
+    o.push(txt(this, W / 2, 122, 'Попал в такт — «Чисто!» и грязи в подвале меньше. Пропустил — грязи прибавилось.', 8, '#c8bcd0', { origin: [0.5, 0], wrap: 360, align: 'center' }).setDepth(z + 1));
     this.rulesMusic = txt(this, W / 2, 158, '', 8, '#ffe08a', { origin: 0.5 }).setDepth(z + 1);
     o.push(this.rulesMusic);
     o.push(txt(this, W / 2, 174, 'L — своя музыка (mp3 с компьютера, остаётся только у тебя) · Delete — встроенная', 7, '#8a7e98', { origin: 0.5 }).setDepth(z + 1));
@@ -232,11 +245,15 @@ export class CellarScene extends Phaser.Scene {
   startSong() {
     this.rules?.forEach((r) => r.destroy()); this.rules = null; this.rulesMusic = null;
     this.state = 'play';
-    this.notes = this.chart.map((n) => ({ ...n, done: false, spr: null }));
+    this.notes = this.chart.map((n) => ({ ...n, done: false, spr: null, stage: 0 }));
+    this.maxPoints = this.notes.reduce((sum, n) => sum + (n.kind === 'tap' ? 100 : 200), 0);
     this.res = { perfect: 0, good: 0, ok: 0, miss: 0, combo: 0, best: 0, points: 0 };
-    this.mess.clear();
+    this.holding = {};
+    this.fever = false;
+    this.spawnMess();
     const dur = this.cache.audio.get(this.songKey)?.duration || 70;
-    this.endAt = Math.min(dur, (this.notes[this.notes.length - 1]?.t || 60) + 2.5);
+    const last = this.notes[this.notes.length - 1];
+    this.endAt = Math.min(dur, (last ? (last.end || last.t2 || last.t) : 60) + 2.5);
     this.song?.destroy();
     this.song = this.sound.add(this.songKey, { volume: 0.55 });
     this.song.once('complete', () => { if (this.state === 'play') this.endSong(); });
@@ -251,26 +268,70 @@ export class CellarScene extends Phaser.Scene {
 
   songTime() { return this.song ? this.song.seek : 0; }
 
+  // Подвал в начале засран: пятна на полу, паутина по стенам. Каждый точный удар убирает кусок грязи,
+  // каждый промах добавляет — к концу песни видно, как ты поработал.
+  spawnMess() {
+    this.messItems?.forEach((o) => o.destroy());
+    this.mess.clear();
+    this.messItems = [];
+    const rnd = new Phaser.Math.RandomDataGenerator(['mess']);
+    for (let i = 0; i < 46; i++) {
+      const o = this.add.image(rnd.between(14, 466), rnd.between(204, 264), rnd.frac() < 0.6 ? 'c_dirt' : 'c_mold')
+        .setScale(rnd.realInRange(1, 1.8)).setAlpha(0.8).setAngle(rnd.between(0, 360)).setDepth(6);
+      this.messItems.push(o);
+    }
+    for (let i = 0; i < 16; i++) {
+      const o = this.add.image(rnd.between(10, 470), rnd.between(14, 180), 'c_cobweb').setScale(rnd.realInRange(1, 1.6))
+        .setAngle(rnd.pick([0, 90, 180, 270])).setAlpha(0.5).setDepth(7);
+      this.messItems.push(o);
+    }
+  }
+
+  cleanOne(x, y) {
+    if (!this.messItems.length) return;
+    // убираем ближайшее к месту удара — грязь исчезает там, где метёшь
+    let bi = 0, bd = Infinity;
+    this.messItems.forEach((o, i) => { const d = Math.hypot(o.x - x, o.y - y) + Math.random() * 120; if (d < bd) { bd = d; bi = i; } });
+    const o = this.messItems.splice(bi, 1)[0];
+    this.dust.explode(5, o.x, o.y);
+    this.tweens.add({ targets: o, alpha: 0, scale: o.scale * 1.4, duration: 300, onComplete: () => o.destroy() });
+  }
+
+  dirtyOne(lane) {
+    const p = TARGET[lane];
+    const o = lane === 'U'
+      ? this.add.image(p.x + Phaser.Math.Between(-60, 60), Phaser.Math.Between(20, 150), 'c_cobweb').setScale(1.3).setAngle(Phaser.Math.RND.pick([0, 90, 180, 270])).setAlpha(0.55).setDepth(7)
+      : this.add.image(p.x + Phaser.Math.Between(-30, 30), Phaser.Math.Between(214, 260), 'c_dirt').setScale(1.6).setAlpha(0.85).setDepth(6);
+    this.messItems.push(o);
+  }
+
   // ---------- ИГРА ----------
   update() {
     if (this.state !== 'play') return;
     const t = this.songTime();
     for (const n of this.notes) {
       if (n.done) continue;
-      const left = n.t - t;
-      if (left > TRAVEL) break;              // ноты идут по порядку — дальше пока рано
+      if (n.held) { this.updateHold(n, t); continue; }
+      const tt = n.stage ? n.t2 : n.t, left = tt - t;
+      if (!n.spr && left > TRAVEL) break;    // ноты идут по порядку — дальше пока рано
       if (!n.spr) n.spr = this.makeNote(n);
-      const k = 1 - left / TRAVEL, a = SPAWN[n.lane], b = TARGET[n.lane];
-      n.spr.setPosition(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k);
-      if (n.lane === 'U') { n.thread.clear().lineStyle(1, 0xd8d8e8, 0.5).lineBetween(b.x, 0, n.spr.x, n.spr.y - 8); }
-      else n.spr.setAngle(n.spr.angle + (n.lane === 'L' ? 6 : -6));
-      if (left < -WIN.ok) this.judge(n, null);
+      const b = TARGET[n.lane];
+      let a = SPAWN[n.lane], k = 1 - left / TRAVEL;
+      if (n.stage) {                          // крыса после первого удара: отлетела и снова бежит
+        a = n.back; k = (t - n.hitAt) / Math.max(0.05, n.t2 - n.hitAt);
+      }
+      if (n.kind === 'hold') k = Math.min(1, k);   // лужа растекается до метлы и ждёт
+      n.spr.setPosition(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k + (n.kind === 'rat' ? 6 : 0));
+      if (n.lane === 'U') n.thread.clear().lineStyle(1, 0xd8d8e8, 0.5).lineBetween(b.x, 0, n.spr.x, n.spr.y - 8);
+      else if (n.kind === 'tap') n.spr.setAngle(n.spr.angle + (n.lane === 'L' ? 6 : -6));
+      if (left < -WIN.ok) this.miss(n);
     }
-    // кольца пульсируют в такт ближайшей ноте
+    // кольца пульсируют к ближайшей ноте; во время лужи — горят
     Object.entries(this.rings).forEach(([k, r]) => {
+      if (this.holding[k]) { r.setScale(1.2).setStrokeStyle(2, 0x6ff0e0, 1); return; }
       const next = this.notes.find((n) => !n.done && n.lane === k);
-      const d = next ? Math.abs(next.t - t) : 9;
-      r.setScale(d < 0.25 ? 1 + (0.25 - d) * 1.4 : 1).setStrokeStyle(1.5, 0xe0b040, d < 0.25 ? 1 : 0.5);
+      const d = next ? Math.abs((next.stage ? next.t2 : next.t) - t) : 9;
+      r.setScale(d < 0.25 ? 1 + (0.25 - d) * 1.4 : 1).setStrokeStyle(1.5, this.fever ? 0xff8a3a : 0xe0b040, d < 0.25 ? 1 : 0.5);
     });
     if (t >= this.endAt) this.endSong();
   }
@@ -280,56 +341,136 @@ export class CellarScene extends Phaser.Scene {
       n.thread = this.add.graphics().setDepth(298);
       return this.add.image(SPAWN.U.x, SPAWN.U.y, 'c_web').setDepth(299);
     }
+    if (n.kind === 'rat') {
+      // крыса: серая, юркая (тот же зверь, что волк в лесу, только мелкий и облезлый)
+      return this.add.sprite(SPAWN[n.lane].x, SPAWN[n.lane].y, 'wolf').setOrigin(0.5, 0.95).setScale(0.46).setTint(0xb0a498)
+        .setFlipX(n.lane === 'R').setDepth(299).play('wolf_walk');
+    }
+    if (n.kind === 'hold') return this.add.image(SPAWN[n.lane].x, SPAWN[n.lane].y + 4, 'c_puddle').setDepth(297).setScale(1.6);
     return this.add.image(SPAWN[n.lane].x, SPAWN[n.lane].y, Math.random() < 0.6 ? 'c_dirt' : 'c_mold').setDepth(299).setScale(1.3);
+  }
+
+  swing(lane, rate = 34) {
+    this.hero.setFlipX(lane === 'L');
+    this.hero.play({ key: `${this.heroId}_attack`, frameRate: rate });
+    this.hero.once('animationcomplete', () => { if (!this.holding.L && !this.holding.R) this.hero.play(`${this.heroId}_idle`); });
   }
 
   press(lane) {
     const t = this.songTime();
-    // взмах метлой: удар в сторону ноты
-    this.hero.setFlipX(lane === 'L');
-    this.hero.play({ key: `${this.heroId}_attack`, frameRate: 34 });
-    this.hero.once('animationcomplete', () => this.hero.play(`${this.heroId}_idle`));
+    this.swing(lane);
     this.sfx('s_sweep', { volume: 0.6, vary: 0.3 });
-    const n = this.notes.find((x) => !x.done && x.lane === lane && Math.abs(x.t - t) <= WIN.ok);
-    if (n) this.judge(n, Math.abs(n.t - t));
-    else this.rings[lane].setStrokeStyle(1.5, 0xff5050, 1);
+    const n = this.notes.find((x) => !x.done && !x.held && x.lane === lane && Math.abs((x.stage ? x.t2 : x.t) - t) <= WIN.ok);
+    if (!n) { this.rings[lane].setStrokeStyle(1.5, 0xff5050, 1); return; }
+    const dt = Math.abs((n.stage ? n.t2 : n.t) - t);
+    if (n.kind === 'hold') {                  // лужа: попал в начало — теперь держи
+      this.hit(n, dt);
+      n.held = true; n.holdFrom = t; this.holding[lane] = n;
+      return;
+    }
+    if (n.kind === 'rat' && !n.stage) {       // крыса: первый удар отбрасывает, второй добивает
+      this.hit(n, dt);
+      n.stage = 1; n.hitAt = t;
+      const b = TARGET[lane], out = lane === 'L' ? -1 : 1;
+      n.back = { x: b.x + out * 46, y: b.y };
+      this.sfx('s_yelp', { volume: 0.35, rate: 2.2 });
+      this.tweens.add({ targets: n.spr, angle: out * 25, yoyo: true, duration: 120 });
+      return;
+    }
+    this.hit(n, dt);
+    if (n.kind === 'rat') this.sfx('s_yelp', { volume: 0.45, rate: 2.6 });
+    this.finishNote(n);
   }
 
-  judge(n, dt) {
-    n.done = true;
-    const r = this.res, p = TARGET[n.lane];
-    let label, color;
-    if (dt === null) {
-      r.miss++; r.combo = 0; label = 'Мимо'; color = '#ff7070';
-      this.sfx('s_splat', { volume: 0.5 });
-      // грязь остаётся на полу
-      this.mess.fillStyle(n.lane === 'U' ? 0xd8d8e8 : 0x3a2a1a, n.lane === 'U' ? 0.25 : 0.55)
-        .fillEllipse(p.x + Phaser.Math.Between(-22, 22), (n.lane === 'U' ? 120 : 236) + Phaser.Math.Between(-8, 14), Phaser.Math.Between(10, 20), Phaser.Math.Between(4, 8));
-      if (Math.random() < 0.35) this.masterSay(Phaser.Utils.Array.GetRandom(QUIPS.miss));
-    } else {
-      const kind = dt <= WIN.perfect ? 'perfect' : dt <= WIN.good ? 'good' : 'ok';
-      r[kind]++;
-      r.points += { perfect: 100, good: 60, ok: 25 }[kind];
-      if (kind === 'ok') r.combo = 0; else r.combo++;
-      r.best = Math.max(r.best, r.combo);
-      label = { perfect: 'Чисто!', good: 'Норм', ok: 'Криво' }[kind];
-      color = { perfect: '#6ff0e0', good: '#ffe08a', ok: '#c8a080' }[kind];
-      this.dust.explode(kind === 'perfect' ? 16 : 9, p.x, p.y);
-      if (r.combo && r.combo % 20 === 0) this.masterSay(Phaser.Utils.Array.GetRandom(QUIPS.combo));
-    }
-    n.spr?.destroy(); n.thread?.destroy();
-    const f = txt(this, p.x, p.y - 22, label, 8, color, { origin: 0.5, bold: true, strokeThickness: 3 }).setDepth(960);
-    this.tweens.add({ targets: f, y: f.y - 14, alpha: 0, duration: 600, onComplete: () => f.destroy() });
+  release(lane) {
+    const n = this.holding[lane];
+    if (!n || n.done) return;
+    const t = this.songTime();
+    if (t >= n.end - 0.15) return this.finishHold(n, 1);
+    this.finishHold(n, (t - n.holdFrom) / (n.end - n.holdFrom));
+  }
+
+  updateHold(n, t) {
+    const k = Phaser.Math.Clamp((t - n.holdFrom) / (n.end - n.holdFrom), 0, 1);
+    n.spr.setScale(1.6 * (1 - k) + 0.2);
+    if (Math.random() < 0.5) this.dust.explode(1, n.spr.x + Phaser.Math.Between(-10, 10), n.spr.y);
+    if (this.time.now > (n.nextScrub || 0)) { n.nextScrub = this.time.now + 140; this.sfx('s_sweep', { volume: 0.35, rate: 1.4, vary: 0.3 }); this.swing(n.lane, 40); }
+    if (t >= n.end) this.finishHold(n, 1);
+  }
+
+  // Лужу отмыли целиком (frac = 1) или бросили на полпути
+  finishHold(n, frac) {
+    const r = this.res;
+    this.holding[n.lane] = null;
+    r.points += Math.round(100 * frac);
+    if (frac >= 1) { this.pop(n.lane, 'Отмыто!', '#6ff0e0'); this.cleanOne(TARGET[n.lane].x, TARGET[n.lane].y); }
+    else { r.combo = 0; this.pop(n.lane, 'Бросил', '#c8a080'); }
+    this.finishNote(n);
+    this.hero.play(`${this.heroId}_idle`);
     this.updateScore();
   }
 
-  updateScore() {
-    const r = this.res, total = this.notes?.length || 1;
-    this.scoreT.setText(`Чистота: ${this.pct()}%  ·  ${r.perfect + r.good + r.ok + r.miss}/${total}`);
-    this.comboT.setText(r.combo >= 5 ? `x${r.combo}` : '');
+  finishNote(n) {
+    n.done = true;
+    n.spr?.destroy(); n.thread?.destroy();
   }
 
-  pct() { return Math.round(this.res.points / (100 * Math.max(1, this.notes?.length || 1)) * 100); }
+  hit(n, dt) {
+    const r = this.res, p = TARGET[n.lane];
+    const kind = dt <= WIN.perfect ? 'perfect' : dt <= WIN.good ? 'good' : 'ok';
+    r[kind]++;
+    r.points += { perfect: 100, good: 60, ok: 25 }[kind];
+    if (kind === 'ok') r.combo = 0; else r.combo++;
+    r.best = Math.max(r.best, r.combo);
+    this.pop(n.lane, { perfect: 'Чисто!', good: 'Норм', ok: 'Криво' }[kind], { perfect: '#6ff0e0', good: '#ffe08a', ok: '#c8a080' }[kind]);
+    this.dust.explode(kind === 'perfect' ? 18 : 9, p.x, p.y);
+    if (kind !== 'ok') this.cleanOne(p.x, p.y);
+    // отдача: герой «пружинит», точный удар чуть трясёт подвал
+    this.tweens.add({ targets: this.hero, scaleX: 1.08, scaleY: 0.94, duration: 60, yoyo: true });
+    if (kind === 'perfect') this.cameras.main.shake(60, 0.003);
+    this.setFever(r.combo >= 16);
+    if (r.combo && r.combo % 20 === 0) this.masterSay(Phaser.Utils.Array.GetRandom(QUIPS.combo));
+    this.updateScore();
+  }
+
+  miss(n) {
+    const r = this.res;
+    r.miss++; r.combo = 0;
+    this.setFever(false);
+    this.sfx('s_splat', { volume: 0.5 });
+    this.dirtyOne(n.lane);
+    this.pop(n.lane, n.kind === 'rat' ? 'Удрала!' : 'Мимо', '#ff7070');
+    if (Math.random() < 0.35) this.masterSay(Phaser.Utils.Array.GetRandom(QUIPS.miss));
+    this.finishNote(n);
+    this.updateScore();
+  }
+
+  pop(lane, label, color) {
+    const p = TARGET[lane];
+    const f = txt(this, p.x, p.y - 22, label, 8, color, { origin: 0.5, bold: true, strokeThickness: 3 }).setDepth(960);
+    this.tweens.add({ targets: f, y: f.y - 14, alpha: 0, duration: 600, onComplete: () => f.destroy() });
+  }
+
+  // Раж: длинная серия — факелы вспыхивают, мастер пританцовывает
+  setFever(on) {
+    if (on === this.fever) return;
+    this.fever = on;
+    this.torchGlows.forEach((l) => l.setTint(on ? 0xff5a20 : 0xff9a40).setScale(on ? 3.4 : 2.6));
+    this.master.play(on ? 'merchant_walk' : 'merchant_idle');
+    if (on) {
+      this.masterSay('Ох, пошла жара!');
+      const t = txt(this, this.scale.width / 2, 56, 'РАЖ!', 12, '#ff8a3a', { origin: 0.5, pixel: true, strokeThickness: 3 }).setDepth(960);
+      this.tweens.add({ targets: t, scale: 1.6, alpha: 0, duration: 900, onComplete: () => t.destroy() });
+    }
+  }
+
+  updateScore() {
+    const total = this.notes?.length || 1, done = this.notes ? this.notes.filter((n) => n.done).length : 0;
+    this.scoreT.setText(`Чистота: ${this.pct()}%  ·  ${done}/${total}`);
+    this.comboT.setText(this.res.combo >= 5 ? `x${this.res.combo}` : '').setColor(this.fever ? '#ff8a3a' : '#6ff0e0');
+  }
+
+  pct() { return Math.min(100, Math.round(this.res.points / Math.max(1, this.maxPoints || 1) * 100)); }
 
   masterSay(str) {
     if (this.masterText?.active) return;
