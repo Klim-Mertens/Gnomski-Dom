@@ -194,8 +194,11 @@ export class CityScene extends FieldScene {
     im.follow = this.marishka;
     // Сумасшедший мужик у восточного края
     this.crazy = this.addNpc('crazy', L.plaza[0] + 190, L.plaza[1] + 90, { wander: 90, speed: 30 });
-    const ic = this.addInteractable(0, 0, 44, '[E] мужик', '#e0b040', () => this.dialogue.show(CRAZY.name, CRAZY.talk), -76);
+    // подсказка — под ногами мужика, чтобы не закрывать его крики; видна, даже когда он орёт
+    const ic = this.addInteractable(0, 0, 60, 'Нажми E, чтобы поговорить', '#e0b040', () => this.dialogue.show(CRAZY.name, CRAZY.talk), 14);
     ic.follow = this.crazy;
+    ic.showWhileTalking = true;
+    ic.priority = () => this.crazy.npc.follow && !this.saveData.flags.crazyDone;
     // Стража у ворот замка
     const c = L.castle;
     this.addNpc('guard', c.x - 44, c.y + 26);

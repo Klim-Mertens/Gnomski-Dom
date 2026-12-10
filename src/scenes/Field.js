@@ -1328,11 +1328,12 @@ export class FieldScene extends Phaser.Scene {
       const x = it.follow ? it.follow.x : it.x, y = it.follow ? it.follow.y : it.y;
       if (it.follow) it.label.setPosition(x, y + it.labelDy);
       const d = Phaser.Math.Distance.Between(p.x, p.y, x, y);
-      if (d < it.r && d < bd && !(it.enabled === false)) { best = it; bd = d; }
+      const score = d - (it.priority?.() ? 1000 : 0);    // важный NPC (например, пристающий мужик) — в первую очередь
+      if (d < it.r && score < bd && !(it.enabled === false)) { best = it; bd = score; }
     }
     this.nearest = best;
     for (const it of this.interactables) {
-      const talking = it.follow?.sayText?.active;   // не закрывать подсказкой реплику NPC
+      const talking = it.follow?.sayText?.active && !it.showWhileTalking;   // не закрывать подсказкой реплику NPC
       it.label.setVisible(it === best && !this.dialogue.active && !talking);
     }
   }
