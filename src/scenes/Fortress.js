@@ -93,8 +93,10 @@ export class FortressScene extends FieldScene {
     this.cameras.main.setBackgroundColor('#0c0814');
     this.add.image(0, 0, 'fortress_floor').setOrigin(0).setDepth(-10);
 
-    const light = (x, y, scale, alpha, tint = WARM, flicker = 0) => {
+    this.crumble = [];   // всё, что рассыплется в бою с боссом: картинки, свет, огонь и твёрдые блоки
+    const light = (x, y, scale, alpha, tint = WARM, flicker = 0, brazier = false) => {
       const g = this.add.image(x, y, 'glow').setScale(scale).setAlpha(alpha).setTint(tint).setBlendMode('ADD').setDepth(6100);
+      if (brazier) this.crumble.push({ obj: g });
       if (flicker) this.tweens.add({ targets: g, alpha: alpha * (1 - flicker), scale: scale * 1.08, duration: Phaser.Math.Between(90, 200), yoyo: true, repeat: -1 });
       return g;
     };
@@ -130,16 +132,16 @@ export class FortressScene extends FieldScene {
     });
     // Жаровни во дворе
     L.braziers.forEach((b) => {
-      this.add.image(b.x, b.y, 'brazier').setOrigin(0.5, 1).setDepth(b.y);
-      this.addBlock(b.x, b.y - 3, 14, 6);
-      light(b.x, b.y - 20, 0.7, 0.9, 0xffc060, 0.15);
-      light(b.x, b.y - 4, 3.2, 0.3, WARM, 0.1);
-      this.add.particles(b.x, b.y - 20, 'px', {
+      const br = this.add.image(b.x, b.y, 'brazier').setOrigin(0.5, 1).setDepth(b.y);
+      this.crumble.push({ obj: br, x: b.x, y: b.y, block: this.addBlock(b.x, b.y - 3, 14, 6) });
+      light(b.x, b.y - 20, 0.7, 0.9, 0xffc060, 0.15, true);
+      light(b.x, b.y - 4, 3.2, 0.3, WARM, 0.1, true);
+      this.crumble.push({ obj: this.add.particles(b.x, b.y - 20, 'px', {
         x: { min: -5, max: 5 }, speedY: { min: -46, max: -20 }, lifespan: { min: 300, max: 700 },
         scale: { start: 1.6, end: 0.2 }, tint: [0xffd070, 0xff8a2a, 0xd84020], blendMode: 'ADD', frequency: 40,
-      }).setDepth(6101);
+      }).setDepth(6101) });
     });
-    L.rubble.forEach((r, i) => this.add.image(r.x, r.y, `rubble${i % 2}`).setOrigin(0.5, 0.8).setDepth(r.y - 10));
+    L.rubble.forEach((r, i) => this.crumble.push({ obj: this.add.image(r.x, r.y, `rubble${i % 2}`).setOrigin(0.5, 0.8).setDepth(r.y - 10), x: r.x, y: r.y }));
 
     // Дверь донжона заперта
     const [dx, dy] = L.door;
@@ -176,8 +178,9 @@ export class FortressScene extends FieldScene {
       this.tweens.add({ targets: balcony, alpha: 0, duration: 600, onComplete: () => balcony.destroy() });
       this.sfx('s_door', { volume: 1, rate: 0.7 }); this.sfx('s_hit_heavy', { volume: 0.8, rate: 0.5 });
       this.cameras.main.shake(500, 0.014);
+      this.collapseArena();
       const e = this.spawnEnemy('hknight', dx, dy + 30);
-      e.hp = e.maxHp = 700 + this.saveData.level * 30;
+      e.hp = e.maxHp = 900 + this.saveData.level * 40;
       e.setAlpha(0); this.tweens.add({ targets: e, alpha: 1, duration: 500 });
       this.boss = e;
       this.time.delayedCall(700, () => this.playScript(KNIGHT_SCENE.before.slice(4), () => {
@@ -186,6 +189,27 @@ export class FortressScene extends FieldScene {
         e.state = 'chase'; e.target = this.player;
       }));
     }));
+  }
+
+  // Босс вышибает дверь — и во дворе рушится всё, что мешало: жаровни, обломки. Теперь можно свободно уворачиваться.
+  collapseArena() {
+    this.crumble.forEach((c, i) => {
+      if (c.block) this.obstacles.remove(c.block, true, true);   // проход открыт сразу
+      if (c.x !== undefined) {
+        this.time.delayedCall(i * 60, () => {
+          this.sfx('s_hit', { volume: 0.4, rate: 0.6 });
+          this.dustPuff?.(c.x, c.y);
+          for (let k = 0; k < 8; k++) {
+            const d = this.add.image(c.x, c.y - 8, 'px').setTint(0x6a6078).setScale(Phaser.Math.FloatBetween(1.5, 3)).setDepth(c.y + 3);
+            this.tweens.add({ targets: d, x: c.x + Phaser.Math.Between(-30, 30), y: c.y + Phaser.Math.Between(-12, 14), alpha: 0, duration: 500, onComplete: () => d.destroy() });
+          }
+        });
+      }
+      this.tweens.add({ targets: c.obj, alpha: 0, scaleY: 0.1, duration: 500, delay: i * 60, onComplete: () => c.obj.destroy?.() });
+    });
+    this.crumble = [];
+    this.cameras.main.shake(700, 0.016);
+    this.time.delayedCall(300, () => this.announce('Двор рушится', 'Негде спрятаться — зато есть где увернуться.'));
   }
 
   onKill(e) {

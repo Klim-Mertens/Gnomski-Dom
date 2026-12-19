@@ -16,7 +16,7 @@ import { CELLAR, MASTER } from '../data/texts.js';
 
 const W = 640, H = 270;   // по вертикали весь подвал влезает в экран, листается только вбок
 const FLOOR = { x: 14, y: 76, w: W - 28, h: H - 82 };   // где можно ходить
-const ROUND_S = 80;
+const ROUND_S = 60;
 const START = { x: 320, y: 170 };
 const HATCH = { x: 300, y: 238 };          // люк для мусора
 const STAND = { x: 384, y: 106 };         // стойка с вёдрами
@@ -26,7 +26,7 @@ const LEAKY = [{ x: 100, y: 76 }, { x: 180, y: 76 }, { x: 450, y: 76 }, { x: 530
 const ROT_BARREL = { x: 310, y: 76 };
 const MASTER_POS = { x: 580, y: 118 };
 // сколько «срача» в секунду добавляет каждая брошенная беда
-const MESS = { dirt: 0.55, trash: 0.35, rat: 0.6, ratEat: 2.6, leak: 1.1, full: 0.8 };
+const MESS = { dirt: 0.5, trash: 0.35, rat: 0.6, ratEat: 2.6, leak: 1.1, full: 0.8 };
 const ORDERS = {
   dirt: ['Грязь! Вон там! Мети!', 'Кто тут насрал? Убрать!', 'Опять натоптали, сволочи!'],
   rat: ['Крыса! К мешкам бежит! Бей!', 'Крысы в зерне! Метлой её!', 'Вон, вон серая! Дави!'],
@@ -190,15 +190,8 @@ export class CellarScene extends Phaser.Scene {
       return l;
     });
 
-    // люк для мусора, стойка с вёдрами, мешки с зерном, норы
-    const hg = this.add.graphics().setDepth(-3);
-    hg.fillStyle(0x3a2a1a).fillEllipse(HATCH.x, HATCH.y, 54, 28).fillStyle(0x07040c).fillEllipse(HATCH.x, HATCH.y, 44, 20);
-    hg.lineStyle(1, 0x6a5a4a).strokeEllipse(HATCH.x, HATCH.y, 54, 28);
-    txt(this, HATCH.x, HATCH.y + 20, 'ЛЮК', 7, '#a89ab8', { origin: 0.5, bold: true }).setDepth(-2);
-    const sg = this.add.graphics().setDepth(STAND.y - 1);
-    sg.fillStyle(0x3a2a1a).fillRect(STAND.x - 22, STAND.y - 4, 44, 6).fillRect(STAND.x - 20, STAND.y, 4, 8).fillRect(STAND.x + 16, STAND.y, 4, 8);
-    this.standBuckets = [-14, 0, 14].map((dx) => this.add.image(STAND.x + dx, STAND.y - 3, 'c_bucket').setOrigin(0.5, 1).setScale(1.1).setDepth(STAND.y));
-    txt(this, STAND.x, STAND.y + 16, 'ВЁДРА', 7, '#a89ab8', { origin: 0.5, bold: true }).setDepth(STAND.y);
+    // мешки с зерном (цель крыс) и норы
+    this.standBuckets = [];   // вёдра и люк убраны ради простоты, старый код их ещё знает
     [[-16, 0], [14, 4], [0, -10]].forEach(([dx, dy]) => this.add.image(SACKS.x + dx, SACKS.y + dy, 'c_sack').setOrigin(0.5, 1).setScale(1.5).setDepth(SACKS.y + dy));
     txt(this, SACKS.x, SACKS.y + 12, 'зерно', 7, '#a89ab8', { origin: 0.5 }).setDepth(SACKS.y + 12);
     block(SACKS.x, SACKS.y - 6, 54, 14);
@@ -270,25 +263,17 @@ export class CellarScene extends Phaser.Scene {
     this.state = 'rules';
     const z = 2050, o = [];
     const add = (obj) => { o.push(obj.setScrollFactor(0).setDepth(z + 1)); return obj; };
-    o.push(this.add.rectangle(SW / 2, 134, 440, 226, 0x07040c, 0.94).setStrokeStyle(1, 0xe0b040).setScrollFactor(0).setDepth(z));
-    add(txt(this, SW / 2, 30, 'ПОДВАЛ МАСТЕРА', 12, '#e0b040', { origin: 0.5, bold: true }));
-    add(txt(this, SW / 2, 44, `Гурьян орёт, беды сыплются со всех сторон. Продержись ${ROUND_S} секунд.\nКаждая брошенная беда растит «Срач». Дошёл до 100% — выгонят.`,
-      8, '#e8dccc', { origin: [0.5, 0], align: 'center', wrap: 420 }));
-    const rows = [
-      ['Грязь', 'встань рядом и держи E — выметешь, останется мешок'],
-      ['Мусор', 'E — взять, отнести в ЛЮК (внизу посередине), E — выбросить'],
-      ['Течь', 'ведро со стойки у стены (E) — под капающую бочку (E)'],
-      ['Полное ведро', 'когда наполнится — тоже в ЛЮК'],
-      ['Крыса', 'бежит жрать зерно — бей метлой: Пробел, J или клик'],
-    ];
-    rows.forEach(([a, b], i) => {
-      add(txt(this, SW / 2 - 204, 84 + i * 16, a, 8, '#6ff0e0', { bold: true }));
-      add(txt(this, SW / 2 - 118, 84 + i * 16, b, 8, '#c8bcd0'));
+    o.push(this.add.rectangle(SW / 2, 124, 400, 170, 0x07040c, 0.94).setStrokeStyle(1, 0xe0b040).setScrollFactor(0).setDepth(z));
+    add(txt(this, SW / 2, 54, 'ПОДВАЛ МАСТЕРА', 12, '#e0b040', { origin: 0.5, bold: true }));
+    add(txt(this, SW / 2, 72, `Продержись ${ROUND_S} секунд: убирай, что орёт Гурьян.\nЕсли «Срач» дойдёт до 100% — выгонят.`, 8, '#e8dccc', { origin: [0.5, 0], align: 'center', wrap: 380 }));
+    [['Грязь', 'встань рядом и держи E'], ['Крыса', 'ударь метлой: Пробел или клик']].forEach(([a, b], i) => {
+      add(txt(this, SW / 2 - 150, 108 + i * 16, a, 9, '#6ff0e0', { bold: true }));
+      add(txt(this, SW / 2 - 90, 108 + i * 16, b, 9, '#c8bcd0'));
     });
-    add(txt(this, SW / 2, 172, 'WASD или стрелки — ходить. В руках одна вещь, с ношей — медленнее.', 8, '#c8bcd0', { origin: 0.5 }));
-    this.rulesMusic = add(txt(this, SW / 2, 190, '', 8, '#ffe08a', { origin: 0.5 }));
-    add(txt(this, SW / 2, 204, 'L — своя музыка (mp3 с компьютера, остаётся только у тебя) · Delete — встроенная', 7, '#8a7e98', { origin: 0.5 }));
-    add(txt(this, SW / 2, 230, 'Пробел или клик — начать', 9, '#ffe08a', { origin: 0.5, bold: true }));
+    add(txt(this, SW / 2, 146, 'Ходить — WASD или стрелки', 8, '#c8bcd0', { origin: 0.5 }));
+    this.rulesMusic = add(txt(this, SW / 2, 164, '', 8, '#ffe08a', { origin: 0.5 }));
+    add(txt(this, SW / 2, 177, 'L — своя музыка · Delete — встроенная', 7, '#8a7e98', { origin: 0.5 }));
+    add(txt(this, SW / 2, 196, 'Пробел или клик — начать', 9, '#ffe08a', { origin: 0.5, bold: true }));
     this.rules = o;
     this.updateMusicLabel();
   }
@@ -327,9 +312,8 @@ export class CellarScene extends Phaser.Scene {
   spawnTask(kind) {
     const e = this.elapsed();
     if (!kind) {
-      const pool = ['dirt', 'dirt', 'rat'];
-      if (e > 8) pool.push('leak');
-      if (e > 30) pool.push('rat', 'leak');
+      const pool = ['dirt', 'dirt', 'rat'];   // для простоты: только грязь и крысы
+      if (e > 25) pool.push('rat');
       kind = Phaser.Utils.Array.GetRandom(pool);
     }
     const free = (x, y) => !this.tasks.some((t) => Math.hypot(t.x - x, t.y - y) < 44)
@@ -418,7 +402,7 @@ export class CellarScene extends Phaser.Scene {
       else if (t.kind === 'leak') rate += this.updateLeak(t, dt);
       else if (t.kind === 'full') rate += MESS.full;
     }
-    this.chaos = Phaser.Math.Clamp(this.chaos + (rate - 1.2) * dt * 1.9, 0, 100);
+    this.chaos = Phaser.Math.Clamp(this.chaos + (rate - 1.1) * dt * 1.6, 0, 100);
     this.chaosSum += this.chaos * dt; this.chaosN += dt;
 
     // новые беды: в начале раз в ~4,5 с, к концу — раз в ~2 с
@@ -447,9 +431,7 @@ export class CellarScene extends Phaser.Scene {
     this.removeTask(t);
     this.sfx('s_click', { volume: 0.4 });
     this.chaos = Math.max(0, this.chaos - 3);
-    // остаётся мешок мусора — его в люк
-    const img = this.add.image(x, y + 6, 'c_bag').setOrigin(0.5, 1).setScale(2).setDepth(y);
-    this.tasks.push({ kind: 'trash', x, y, img });
+    this.dust.explode(12, x, y);
   }
 
   updateRat(t, dt) {

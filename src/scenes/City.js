@@ -307,9 +307,9 @@ export class CityScene extends FieldScene {
         this.say(c, Phaser.Utils.Array.GetRandom(CRAZY.beg), '#ffd040');
       }
     }
-    // старое сохранение: мужик уже побит, а Маришка ещё не подходила
-    if (f.crazyDone && !f.marishkaDone && !this.marishka.npc.follow && !this.marishkaPending && this.inPlaza()) {
-      this.marishkaPending = true; this.time.delayedCall(1500, () => this.marishkaComes());
+    // Маришка подходит сама, как только герой вышел на базар (не ждёт, пока побьют мужика)
+    if (!f.marishkaDone && !this.marishka.npc.follow && !this.marishkaPending && this.inPlaza()) {
+      this.marishkaPending = true; this.time.delayedCall(f.crazyDone ? 1500 : 3500, () => this.marishkaComes());
     }
     // NPC, которые идут за героем (мужик, потом Маришка)
     [c, this.marishka].forEach((n) => {

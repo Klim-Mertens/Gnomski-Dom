@@ -30,9 +30,12 @@ export const ENEMY_TYPES = {
   archer: { hp: 44, dmg: 6, speed: 40, xp: 22, reach: 220, keep: 130, windup: [650, 950], chainGap: 520, body: [18, 10, 31, 66],
     ranged: true, combo: [['shot'], ['shot', 'shot']] },
   // Босс главы IV. boss — не отлетает от ударов, windFrame — кадр замаха (меч поднят), slam — удар по земле с волной
-  hknight: { hp: 900, dmg: 13, speed: 36, xp: 220, reach: 70, windup: [650, 1000], chainGap: 460, body: [40, 14, 20, 63], smear: 0x6ff0e0,
+  // Три фазы по здоровью (см. bossPhase): с каждой он быстрее, замахи короче, передышки меньше, ударов больше.
+  hknight: { hp: 900, dmg: 15, speed: 42, xp: 260, reach: 70, windup: [520, 820], chainGap: 380, body: [40, 14, 20, 63], smear: 0x6ff0e0,
     poise: true, boss: true, windFrame: 4, name: 'Брам, Рыцарь-Пустой',
-    combo: [['slam'], ['slash', 'slash', 'slam'], ['charge', 'slam'], ['slash', 'thrust']] },
+    combo: [['slam'], ['slash', 'slash', 'slam'], ['charge', 'slam'], ['slash', 'thrust'], ['leap']],
+    combo2: [['spin'], ['wave', 'slash'], ['leap', 'slam'], ['charge', 'charge', 'slam'], ['slash', 'slash', 'spin']],
+    combo3: [['spin', 'spin'], ['wave', 'wave', 'wave'], ['charge', 'leap', 'slam'], ['leap', 'spin'], ['slash', 'slash', 'thrust', 'spin']] },
 };
 // урон врагов растёт с уровнем отряда: в начале бьют несильно
 const enemyDmgMul = (lvl) => Math.min(1.3, 0.6 + 0.08 * (lvl - 1));
@@ -1162,8 +1165,15 @@ export class FieldScene extends Phaser.Scene {
             e.circled = true; e.state = 'circle'; e.until = time + Phaser.Math.Between(500, 1000); e.circDir = Math.random() < 0.5 ? 1 : -1;
             break;
           }
+          if (e.T.boss) this.bossPhase(e);
+          // умный босс: не даёт держаться на дистанции — стреляет волной или прыгает на героя
+          if (e.T.boss && best > 150 && time > (e.nextGap || 0)) {
+            e.nextGap = time + (e.phase >= 3 ? 2200 : 3600);
+            this.startEnemyCombo(e, time, meta, Math.random() < 0.5 ? ['wave'] : ['leap']);
+            break;
+          }
           if (best <= e.T.reach) this.startEnemyCombo(e, time, meta);
-          else { this.physics.moveToObject(e, t, e.T.speed); this.loco(e, true); }
+          else { this.physics.moveToObject(e, t, e.T.speed * (e.speedMul || 1)); this.loco(e, true); }
           break;
         }
         case 'circle': {
@@ -1201,11 +1211,13 @@ export class FieldScene extends Phaser.Scene {
   }
 
   // Начать серию ударов: выбрать комбинацию, замах с красной подсказкой
-  startEnemyCombo(e, time, meta) {
-    const pat = Phaser.Utils.Array.GetRandom(e.T.combo);
+  startEnemyCombo(e, time, meta, forced) {
+    if (e.T.boss) this.bossPhase(e);
+    const list = e.T.boss && e.phase >= 3 && e.T.combo3 ? e.T.combo3 : e.T.boss && e.phase >= 2 && e.T.combo2 ? [...e.T.combo, ...e.T.combo2] : e.T.combo;
+    const pat = forced || Phaser.Utils.Array.GetRandom(list);
     e.comboQ = pat.slice();
-    e.dmg = e.T.dmg * enemyDmgMul(this.saveData.level);
-    this.telegraph(e, time, Phaser.Math.Between(e.T.windup[0], e.T.windup[1]), meta);
+    e.dmg = e.T.dmg * enemyDmgMul(this.saveData.level) * (e.phase >= 3 ? 1.15 : 1);
+    this.telegraph(e, time, Phaser.Math.Between(e.T.windup[0], e.T.windup[1]) * (e.windMul || 1), meta);
     if (e.type === 'wolf') this.sfx('s_growl', { volume: 0.55, rate: 1.2 });
     else this.sfx('s_groan', { volume: 0.45, rate: e.type === 'hollow' ? 1 : 0.8 });
   }
@@ -1223,6 +1235,9 @@ export class FieldScene extends Phaser.Scene {
     const a = Phaser.Math.Angle.Between(e.x, e.y, tg.x, tg.y);
     this.oneShot(e, 'attack', { frameRate: 16, startFrame: e.T.windFrame ? e.T.windFrame + 1 : 0 });
     if (move === 'slam') return this.bossSlam(e, tg, time);
+    if (move === 'spin') return this.bossSpin(e, tg, time);
+    if (move === 'leap') return this.bossLeap(e, tg, time);
+    if (move === 'wave') return this.bossWave(e, tg, time);
     if (move === 'charge') {
       e.setVelocity(Math.cos(a) * 300, Math.sin(a) * 300);
       e.state = 'lunge'; e.until = time + 480; e.hitDone = false;
@@ -1287,6 +1302,75 @@ export class FieldScene extends Phaser.Scene {
     this.time.delayedCall(300, () => this.afterStrike(e, this.time.now));
   }
 
+  // Фаза босса по здоровью: 1 — больше 66%, 2 — до 33%, 3 — ярость. Каждая быстрее и злее предыдущей.
+  bossPhase(e) {
+    const r = e.hp / e.maxHp, ph = r > 0.66 ? 1 : r > 0.33 ? 2 : 3;
+    if (ph === (e.phase || 1) && e.phase) return;
+    const first = !e.phase;
+    e.phase = ph;
+    e.speedMul = [1, 1.25, 1.5][ph - 1];
+    e.windMul = [1, 0.85, 0.7][ph - 1];
+    e.recMul = [1, 0.75, 0.5][ph - 1];
+    if (first || ph === 1) return;
+    this.cameras.main.shake(400, 0.012);
+    this.cameras.main.flash(300, 120, 255, 230);
+    this.sfx('s_rage', { volume: 0.9 });
+    this.floatText(e.x, e.y - 90, ph === 2 ? 'Брам звереет' : 'БРАМ В ЯРОСТИ', '#ff6a5a', 11);
+  }
+
+  // Кольцо урона вокруг точки: герой внутри эллипса получает удар
+  bossRing(e, x, y, rx, ry, mult, color = 0x6ff0e0) {
+    const ring = this.add.ellipse(x, y, 20, 8).setStrokeStyle(3, color, 0.9).setDepth(y + 1);
+    this.tweens.add({ targets: ring, scaleX: rx / 10, scaleY: ry / 4, alpha: 0, duration: 380, ease: 'Quad.out', onComplete: () => ring.destroy() });
+    for (let i = 0; i < 12; i++) {
+      const d = this.add.image(x, y - 4, 'px').setTint(0x5a5048).setScale(Phaser.Math.FloatBetween(1.5, 3)).setDepth(y + 2);
+      const a = (i / 12) * Math.PI * 2;
+      this.tweens.add({ targets: d, x: x + Math.cos(a) * rx * 0.6, y: y + Math.sin(a) * ry * 0.6, alpha: 0, duration: 450, onComplete: () => d.destroy() });
+    }
+    const t = this.player, dx = (t.x - x) / rx, dy = (t.y - y) / ry;
+    if (dx * dx + dy * dy < 1) this.damageTarget(t, e.dmg * mult, e);
+  }
+
+  // Вихрь: меч описывает круг, бьёт во все стороны. Отойди подальше или перекатись.
+  bossSpin(e, tg, time) {
+    e.state = 'recover'; e.until = time + 800 * (e.recMul || 1);
+    this.sfx('s_swing_heavy', { volume: 0.9, rate: 0.6 });
+    for (let k = 0; k < 4; k++) this.time.delayedCall(k * 90, () => { if (e.active) this.swingSmear(e.x, e.y - 24, k * Math.PI / 2, 74, 1.6, true, k % 2 === 1, 0x6ff0e0); });
+    this.time.delayedCall(150, () => { if (e.active) { this.sfx('s_hit_heavy', { volume: 0.7, rate: 0.7 }); this.cameras.main.shake(200, 0.008); this.bossRing(e, e.x, e.y + 4, 84, 38, 1.25); } });
+    this.time.delayedCall(350, () => this.afterStrike(e, this.time.now));
+  }
+
+  // Прыжок на героя: взлетает и падает с ударом по земле в точке приземления
+  bossLeap(e, tg, time) {
+    const a = Phaser.Math.Angle.Between(e.x, e.y, tg.x, tg.y);
+    const d = Math.min(220, Phaser.Math.Distance.Between(e.x, e.y, tg.x, tg.y));
+    e.state = 'recover'; e.until = time + 1000;
+    e.setVelocity(Math.cos(a) * d / 0.45, Math.sin(a) * d / 0.45);
+    this.sfx('s_dodge', { volume: 0.8, rate: 0.5 });
+    this.tweens.add({ targets: e, scaleX: 1.05, scaleY: 1.05, duration: 220, yoyo: true });
+    this.time.delayedCall(450, () => {
+      if (!e.active) return;
+      e.setVelocity(0);
+      this.sfx('s_hit_heavy', { volume: 1, rate: 0.5 });
+      this.cameras.main.shake(300, 0.014);
+      this.bossRing(e, e.x, e.y + 4, 78, 34, 1.5);
+    });
+    this.time.delayedCall(700, () => this.afterStrike(e, this.time.now));
+  }
+
+  // Волна пустоты: веер из трёх сгустков в сторону героя
+  bossWave(e, tg, time) {
+    e.state = 'recover'; e.until = time + 600 * (e.recMul || 1);
+    this.sfx('s_swing_heavy', { volume: 0.8, rate: 0.8 });
+    this.time.delayedCall(160, () => {
+      if (!e.active || !tg.active) return;
+      const a0 = Phaser.Math.Angle.Between(e.x, e.y - 30, tg.x, tg.y - 24);
+      [-0.28, 0, 0.28].forEach((da) => this.spawnProjectile({ x: e.x + Math.cos(a0) * 24, y: e.y - 30, ang: a0 + da, speed: 190, dmg: e.dmg * 0.8, owner: 'enemy', tex: 'glow', tint: 0x6ff0e0, life: 1700 }));
+      this.sfx('s_throw', { volume: 0.6, rate: 0.6 });
+    });
+    this.time.delayedCall(300, () => this.afterStrike(e, this.time.now));
+  }
+
   // Полоса здоровья босса внизу экрана
   showBossBar(e) {
     const W = this.scale.width, H = this.scale.height;
@@ -1312,7 +1396,7 @@ export class FieldScene extends Phaser.Scene {
       if (d < e.T.reach + 40 || e.T.ranged || e.comboQ[0] === 'lunge') { this.telegraph(e, time, e.T.chainGap, meta); return; }
     }
     e.comboQ = [];
-    e.state = 'recover'; e.until = time + Phaser.Math.Between(800, 1200);
+    e.state = 'recover'; e.until = time + Phaser.Math.Between(800, 1200) * (e.recMul || 1);
   }
 
   damageTarget(t, dmg, from) {
