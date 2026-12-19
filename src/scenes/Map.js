@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { txt } from '../systems/ui.js';
-import { QUESTS, LOCATIONS, currentQuest } from '../data/quests.js';
+import { QUESTS, LOCATIONS, currentQuest, questText } from '../data/quests.js';
 
 // Карта (Tab / Q): слева — план текущей локации с метками и героем,
 // справа — путь по миру и план действий. Игра на паузе, пока карта открыта.
@@ -77,7 +77,7 @@ export class MapScene extends Phaser.Scene {
     for (const q of QUESTS.slice(Math.max(0, ci - 2))) {
       const done = q.done(flags), isCur = q === cur;
       if (!done && !isCur) { txt(this, rx, y, '○ ...', 8, '#5a5464'); break; }
-      const t = txt(this, rx, y, `${done ? '✓' : '▶'} ${isCur ? gd.text : q.text}`, 8, done ? '#6a6078' : '#ffe08a', { wrap: 146 });
+      const t = txt(this, rx, y, `${done ? '✓' : '▶'} ${isCur ? gd.text : questText(q, flags)}`, 8, done ? '#6a6078' : '#ffe08a', { wrap: 146 });
       y += t.height + 4;
     }
     txt(this, rx, 230, 'Отдых и сохранение: костёр в лесу, колодец в городе', 7, '#8a7e98', { wrap: 150 });

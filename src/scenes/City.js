@@ -205,7 +205,7 @@ export class CityScene extends FieldScene {
     this.addNpc('guard', c.x + 44, c.y + 26, { flip: true });
     this.addInteractable(c.x - 44, c.y + 26, 44, '[E] стражник', '#9ab0d8', () => this.dialogue.show(GUARD.name, GUARD.talk), -76);
     // Мастер Гурьян — после возвращения из цитадели
-    if (this.saveData.flags.hknightDone) {
+    if (this.saveData.flags.truffleShown) {
       this.master = this.addNpc('merchant', MASTER_POS.x, MASTER_POS.y);
       this.master.setTint(0xe0c8a8);
       this.addInteractable(MASTER_POS.x, MASTER_POS.y, 44, '[E] мастер Гурьян', '#ffd8a0', () => this.talkMaster(), -76);

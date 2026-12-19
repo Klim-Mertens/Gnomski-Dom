@@ -4,6 +4,7 @@ import { HEROES } from '../data/heroes.js';
 import { WORLD } from '../gfx/palette.js';
 import { save } from '../systems/save.js';
 import { FieldScene, ORIGIN_Y } from './Field.js';
+import { HutMixin, HUT, CHOP_TREES } from './forestHut.js';
 
 // Лес Хмарь: вид сверху, туман, лучи света сквозь кроны.
 const CAMPFIRE = { x: 300, y: 690 };
@@ -38,6 +39,9 @@ export class ForestScene extends FieldScene {
       { id: 'hermit', x: HERMIT_POS.x, y: HERMIT_POS.y, label: 'Отшельник', color: '#6ff0e0' },
       { id: 'toCity', x: EAST_EXIT.x + 10, y: EAST_EXIT.y, label: '→ Остенград', color: '#e0b040', dy: 10 },
       ...(this.saveData.flags.cellarDone ? [{ id: 'toSnow', x: NORTH_TRAIL.x, y: NORTH_TRAIL.y, label: '↑ Белое поле', color: '#bfe0ff', dy: -12 }] : []),
+      ...(this.saveData.flags.hknightDone ? [{ id: 'hut', x: HUT.x, y: HUT.y - 20, label: 'Хижина', color: '#e0c890' }] : []),
+      ...(this.saveData.flags.cooked && !this.saveData.flags.hutCrushed
+        ? [{ id: 'chop', x: CHOP_TREES[Math.min(2, this.saveData.flags.chop || 0)].x, y: CHOP_TREES[Math.min(2, this.saveData.flags.chop || 0)].y - 20, label: 'Рубить', color: '#c8a070' }] : []),
     ];
   }
 
@@ -52,7 +56,7 @@ export class ForestScene extends FieldScene {
         () => this.dialogue.show(HEROES.yarka.name, POKOY_TALK.yarka)));
   }
 
-  onRespawn() { this.rest(); }
+  onRespawn() { this.rest(true); }
 
   calmMusic() {
     const d = Phaser.Math.Distance.Between(this.player.x, this.player.y, CAMPFIRE.x, CAMPFIRE.y);
@@ -98,6 +102,7 @@ export class ForestScene extends FieldScene {
     };
     const free = (x, y, pathGap) => distPath(x, y) > pathGap
       && Phaser.Math.Distance.Between(x, y, CAMPFIRE.x, CAMPFIRE.y) > 120
+      && Phaser.Math.Distance.Between(x, y, HUT.x, HUT.y - 20) > 150
       && Phaser.Math.Distance.Between(x, y, HERMIT_POS.x, HERMIT_POS.y) > 90;
 
     // Деревья: сетка с разбросом, гуще по краям мира. Коллизия — только у ствола.
@@ -169,6 +174,8 @@ export class ForestScene extends FieldScene {
         .setOrigin(0.5, 0.9).setDepth(NORTH_TRAIL.y + dy).setTint(0xd8e4f0));
       this.addInteractable(NORTH_TRAIL.x, NORTH_TRAIL.y, 46, '[E] на север, на Белое поле', '#bfe0ff', () => this.toSnow(), -30);
     }
+    // Глава IV: поляна для хижины, сухие деревья, материалы
+    this.buildHut();
   }
 
   toCity() {
@@ -176,7 +183,7 @@ export class ForestScene extends FieldScene {
     this.registry.set('stinkUntil', 0);
     if (!f.seenCity) { f.seenCity = true; return this.leaveTo('Chapter', { chapter: 'city', next: 'City', entry: 'forest' }); }
     // глава V начинается, когда после Рыцаря-Пустого впервые возвращаешься в город
-    if (f.hknightDone && !f.ch5Seen) { f.ch5Seen = true; return this.leaveTo('Chapter', { chapter: 'cellar', next: 'City', entry: 'forest' }); }
+    if (f.truffleShown && !f.ch5Seen) { f.ch5Seen = true; return this.leaveTo('Chapter', { chapter: 'cellar', next: 'City', entry: 'forest' }); }
     this.leaveTo('City', { entry: 'forest' });
   }
 
@@ -208,6 +215,7 @@ export class ForestScene extends FieldScene {
   }
 
   updateWorld(time) {
+    this.updatePickups();
     const cam = this.cameras.main;
     this.fogA.tilePositionX = cam.scrollX * 0.9 + time * 0.006;
     this.fogA.tilePositionY = cam.scrollY * 0.9 + Math.sin(time / 7000) * 10;
@@ -227,7 +235,9 @@ export class ForestScene extends FieldScene {
   }
 
   // ---------- ВЗАИМОДЕЙСТВИЕ ----------
-  rest() {
+  rest(respawn = false) {
+    const f = this.saveData.flags;
+    if (!respawn && f.hutBuilt && !f.cooked) return this.startCooking();
     this.recalc(true);
     this.reviveAll();
     this.clearEnemies();
@@ -245,6 +255,7 @@ export class ForestScene extends FieldScene {
   talkHermit() {
     this.hermit.setFlipX(this.player.x < this.hermit.x);
     this.hermitLamp.x = HERMIT_POS.x + (this.hermit.flipX ? -15 : 15);
+    if (this.saveData.flags.truffleTaken && !this.saveData.flags.truffleShown) return this.hermitTruffle();
     if (this.saveData.flags.bottlesDone) {
       return this.dialogue.show(HERMIT.name, HERMIT.again);
     }
@@ -260,6 +271,7 @@ export class ForestScene extends FieldScene {
   onResume(data) {
     this.scene.resume('Hud');
     this.musicMode = null; this.nextMusicCheck = 0;   // вернуть лесную музыку
+    if (data?.from === 'cooking') return this.afterCooking(data);
     if (!data || data.from !== 'bottles') return;
     this.saveData.flags.bottlesDone = true;
     this.st.stinkUntil = this.time.now + STINK_MS;
@@ -274,3 +286,5 @@ export class ForestScene extends FieldScene {
     save(this.saveData);
   }
 }
+
+Object.assign(ForestScene.prototype, HutMixin);

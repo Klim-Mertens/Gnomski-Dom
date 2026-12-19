@@ -14,6 +14,7 @@ const BACKUP_KEY = 'gnomski-dom-save-backup';
 const CHAIN = [
   'bottlesDone', 'seenCity', 'cityIntro', 'crazyDone', 'marishkaDone', 'bazaarDone',
   'seenFortress', 'fortressIntro', 'rotaDone', 'doorKnocked', 'hknightDone',
+  'matsDone', 'hutBuilt', 'cooked', 'hutCrushed', 'truffleTaken', 'truffleShown',
   'ch5Seen', 'cellarDone', 'snowSeen', 'snowDone',
 ];
 const upTo = (flag) => (flag ? CHAIN.slice(0, CHAIN.indexOf(flag) + 1) : []);
@@ -31,6 +32,11 @@ const POINTS = [
   { label: 'Босс: Рыцарь-Пустой', flags: 'doorKnocked', scene: 'Fortress', entry: 'city', then: (s) => s.startKnight() },
   { group: 'Глава IV. Хижина' },
   { label: 'Отступление в лес', flags: 'hknightDone', scene: 'Forest', entry: 'retreat' },
+  { label: 'Сбор материалов для хижины', flags: 'hknightDone', scene: 'Forest', entry: 'retreat' },
+  { label: 'Строим хижину', flags: 'matsDone', scene: 'Forest', entry: 'retreat' },
+  { label: 'Ужин на костре (мини-игра)', flags: 'hutBuilt', scene: 'Forest', entry: 'retreat' },
+  { label: 'Три дерева, медведь и трюфель', flags: 'cooked', scene: 'Forest', entry: 'retreat' },
+  { label: 'Показать трюфель отшельнику', flags: 'truffleTaken', scene: 'Forest', entry: 'retreat' },
   { group: 'Глава V. Подвал мастера' },
   { label: 'Город: мастер Гурьян', flags: 'ch5Seen', scene: 'City', entry: 'forest', then: (s) => s.player.setPosition(330, 830) },
   { label: 'Подвал: суета на время (с бочкой)', flags: 'ch5Seen', scene: 'City', entry: 'forest', then: (s) => { s.player.setPosition(330, 830); s.openCellar(true); } },
@@ -41,7 +47,7 @@ const POINTS = [
   ...['city', 'fortress', 'hut', 'cellar', 'snow'].map((ch) => ({
     label: `Заставка: ${{ city: 'Остенград', fortress: 'Цитадель', hut: 'Хижина', cellar: 'Подвал мастера', snow: 'Белое поле' }[ch]}`,
     chapter: ch,
-    flags: { city: 'bottlesDone', fortress: 'bazaarDone', hut: 'hknightDone', cellar: 'hknightDone', snow: 'cellarDone' }[ch],
+    flags: { city: 'bottlesDone', fortress: 'bazaarDone', hut: 'hknightDone', cellar: 'truffleShown', snow: 'cellarDone' }[ch],
     scene: 'Chapter',
     next: { city: 'City', fortress: 'Fortress', hut: 'Forest', cellar: 'City', snow: 'Snow' }[ch],
     entry: { city: 'forest', fortress: 'city', hut: 'retreat', cellar: 'forest', snow: 'forest' }[ch],
@@ -123,6 +129,7 @@ export class DevScene extends Phaser.Scene {
     const data = defaultSave(this.hero);
     data.level = this.level;
     upTo(p.flags).forEach((f) => { data.flags[f] = true; });
+    if (data.flags.hutCrushed) data.flags.chop = 3;   // три дерева срублены
     data.loc = { Forest: 'forest', City: 'city', Fortress: 'fortress' }[p.next || p.scene] || 'forest';
     save(data);
     this.registry.set('stinkUntil', 0);
