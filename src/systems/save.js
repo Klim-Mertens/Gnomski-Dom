@@ -20,10 +20,14 @@ export function defaultSave(hero) {
       bottlesDone: false, seenCity: false, cityIntro: false, bazaarDone: false, seenFortress: false, fortressIntro: false,
       crazyDone: false, marishkaDone: false, rotaDone: false, doorKnocked: false, hknightDone: false,
       ch5Seen: false, cellarDone: false, snowSeen: false, snowDone: false,
+      // глава IV, часть 2: хижина
+      matsDone: false, hutBuilt: false, cooked: false, hutCrushed: false, truffleTaken: false, truffleShown: false, tripped: false,
     },
     trust: { valder: 0, edrik: 0, yarka: 0 },
   };
 }
+
+const MAT_KEYS = ['stick', 'log', 'stone', 'iron', 'cone', 'shroom'];
 
 export function validate(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -33,6 +37,12 @@ export function validate(raw) {
   s.xp = clampInt(raw.xp, 0, 1e6, 0);
   for (const k of Object.keys(s.bonus)) s.bonus[k] = clampInt(raw.bonus?.[k], 0, 30, 0);
   for (const k of Object.keys(s.flags)) s.flags[k] = raw.flags?.[k] === true;   // только true/false
+  // счётчики хижины: сколько чего собрано, какие находки уже подобраны, сколько деревьев срублено
+  const rf = raw.flags || {};
+  s.flags.chop = clampInt(rf.chop, 0, 3, 0);
+  s.flags.mats = {};
+  for (const k of MAT_KEYS) { const n = clampInt(rf.mats?.[k], 0, 20, 0); if (n) s.flags.mats[k] = n; }
+  s.flags.matsTaken = Array.isArray(rf.matsTaken) ? rf.matsTaken.filter((x) => typeof x === 'string' || Number.isInteger(x)).slice(0, 60) : [];
   s.loc = ['forest', 'city', 'fortress'].includes(raw.loc) ? raw.loc : 'forest';
   for (const k of Object.keys(s.trust)) s.trust[k] = clampInt(raw.trust?.[k], 0, 100, 0);
   return s;
