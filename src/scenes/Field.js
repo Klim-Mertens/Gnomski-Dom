@@ -517,6 +517,7 @@ export class FieldScene extends Phaser.Scene {
     if (k.right.isDown || k.right2.isDown) vx += 1;
     if (k.up.isDown || k.up2.isDown) vy -= 1;
     if (k.down.isDown || k.down2.isDown) vy += 1;
+    if (this.time.now < (this.drunkUntil || 0)) { vx = -vx; vy = -vy; }   // пьяные ягоды: всё наоборот
     const v = new Phaser.Math.Vector2(vx, vy);
     return v.lengthSq() > 0 ? v.normalize() : v;
   }
@@ -985,6 +986,14 @@ export class FieldScene extends Phaser.Scene {
 
   killEnemy(e, ang) {
     this.clearBurn(e);
+    if (e.ghost) {   // глюк из трипа: лопается цветным дымом, без крови и трупа
+      this.add.particles(e.x, e.y - 20, 'px', { speed: { min: 30, max: 120 }, lifespan: 600, scale: { start: 2.4, end: 0 }, tint: [0xff60ff, 0x60ffff, 0xffff60], emitting: false }).setDepth(9000).explode(30);
+      this.sfx('s_plop', { volume: 0.7 });
+      e.label?.destroy();
+      this.gainXp(Math.round(e.T.xp * 0.6));
+      e.destroy();
+      return;
+    }
     this.sfx('s_gore', { volume: 0.75, rate: Phaser.Math.FloatBetween(0.9, 1.05) });
     const { x, y } = e;
     for (let i = 0; i < 8; i++) {
@@ -1129,7 +1138,7 @@ export class FieldScene extends Phaser.Scene {
     this.enemies.getChildren().forEach((e) => {
       if (e.state === 'stagger') { if (time > e.until) e.state = 'idle'; else return; }
 
-      let t = null, best = 180;
+      let t = null, best = e.T.boss ? 2000 : 180;   // босс не отпускает: на ровной площадке от него не спрячешься
       targets.forEach((cand) => {
         const d = Phaser.Math.Distance.Between(e.x, e.y, cand.x, cand.y);
         if (d < best) { best = d; t = cand; }

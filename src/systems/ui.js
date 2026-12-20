@@ -1,3 +1,5 @@
+import { portraitOf, HEADS } from '../data/portraits.js';
+
 // Общие UI-помощники: текст и диалоговое окно.
 // Основной шрифт — Alegreya Sans (чёткая кириллица), заголовки и цифры — Press Start 2P (пиксельный)
 export const FONT = '"Alegreya Sans", Verdana, sans-serif';
@@ -20,13 +22,34 @@ export function txt(scene, x, y, str, size = 8, color = '#e8dccc', opts = {}) {
   return t;
 }
 
+// Портрет: голова персонажа, вырезанная из первого кадра его спрайта (координаты головы — HEADS)
+const PORTRAIT = 40;
+function portraitTexture(scene, key) {
+  const tk = `portrait_${key}`;
+  if (scene.textures.exists(tk)) return tk;
+  const h = HEADS[key];
+  if (!h || !scene.textures.exists(key)) return null;
+  const fr = scene.textures.getFrame(key, 0);
+  const [cx, cy, size] = h;
+  const out = scene.textures.createCanvas(tk, size, size);
+  out.context.imageSmoothingEnabled = false;
+  out.context.drawImage(fr.source.image, fr.cutX + cx - size / 2, fr.cutY + cy - size / 2, size, size, 0, 0, size, size);
+  out.refresh();
+  return tk;
+}
+
 // Диалоговое окно внизу экрана. lines — массив строк, onDone — по окончании.
+// Если говорящий известен (см. data/portraits.js), слева в рамке — его лицо.
 export class Dialogue {
   constructor(scene) {
     this.scene = scene;
     const W = scene.scale.width, H = scene.scale.height;
+    this.W = W;
     this.box = scene.add.rectangle(W / 2, H - 34, W - 20, 56, 0x0d0814, 0.92)
       .setStrokeStyle(1, 0x6ff0e0, 0.6).setScrollFactor(0).setDepth(9990).setVisible(false);
+    this.frame = scene.add.rectangle(15, H - 57, PORTRAIT + 4, PORTRAIT + 4, 0x1a1424).setOrigin(0)
+      .setStrokeStyle(1, 0x6ff0e0, 0.8).setScrollFactor(0).setDepth(9991).setVisible(false);
+    this.face = scene.add.image(17, H - 55, '__DEFAULT').setOrigin(0).setScrollFactor(0).setDepth(9992).setVisible(false);
     this.name = txt(scene, 18, H - 60, '', 8, '#6ff0e0', { bold: true }).setScrollFactor(0).setDepth(9991);
     this.body = txt(scene, 18, H - 49, '', 8, '#e8dccc', { wrap: W - 40 }).setScrollFactor(0).setDepth(9991);
     this.hint = txt(scene, W - 16, H - 14, '[Пробел]', 6, '#8a8090', { origin: [1, 0.5] }).setScrollFactor(0).setDepth(9991);
@@ -38,7 +61,20 @@ export class Dialogue {
     this.lines = lines; this.i = 0; this.onDone = onDone; this.active = true;
     this.box.setVisible(true); this.name.setVisible(true).setText(name);
     this.body.setVisible(true); this.hint.setVisible(true);
+    this.setFace(name);
     this.typeLine();
+  }
+
+  // Портрет и сдвиг текста вправо, если он есть
+  setFace(name) {
+    const p = portraitOf(name);
+    const tk = p && portraitTexture(this.scene, p.key);
+    const x = tk ? 66 : 18;
+    this.name.setX(x); this.body.setX(x).setWordWrapWidth(this.W - x - 22);
+    this.frame.setVisible(!!tk); this.face.setVisible(!!tk);
+    if (!tk) return;
+    this.face.setTexture(tk).setDisplaySize(PORTRAIT, PORTRAIT);
+    if (p.tint) this.face.setTint(p.tint); else this.face.clearTint();
   }
 
   typeLine() {
@@ -68,6 +104,6 @@ export class Dialogue {
 
   hide() {
     this.active = false;
-    [this.box, this.name, this.body, this.hint].forEach((o) => o.setVisible(false));
+    [this.box, this.name, this.body, this.hint, this.frame, this.face].forEach((o) => o.setVisible(false));
   }
 }

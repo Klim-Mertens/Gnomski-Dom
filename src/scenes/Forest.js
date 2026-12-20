@@ -14,11 +14,13 @@ const NORTH_TRAIL = { x: 300, y: 592 };  // от костра на север �
 
 // Врагов меньше, но каждый опаснее (серии ударов, волки кружат)
 const SPAWNS = [
-  { type: 'hollow', x: 700, y: 600, n: 1 },
+  { type: 'hollow', x: 700, y: 600, n: 2 },
   { type: 'wolf', x: 900, y: 400, n: 2 },
   { type: 'hollow', x: 1150, y: 880, n: 2 },
-  { type: 'wolf', x: 1300, y: 330, n: 1 },
+  { type: 'wolf', x: 1300, y: 330, n: 2 },
   { type: 'hollow', x: 600, y: 260, n: 1 },
+  { type: 'wolf', x: 1000, y: 800, n: 1 },
+  { type: 'hollow', x: 1420, y: 620, n: 1 },
 ];
 
 const STINK_MS = 3 * 60 * 1000; // сколько воняет после бутылки
@@ -39,6 +41,7 @@ export class ForestScene extends FieldScene {
       { id: 'hermit', x: HERMIT_POS.x, y: HERMIT_POS.y, label: 'Отшельник', color: '#6ff0e0' },
       { id: 'toCity', x: EAST_EXIT.x + 10, y: EAST_EXIT.y, label: '→ Остенград', color: '#e0b040', dy: 10 },
       ...(this.saveData.flags.cellarDone ? [{ id: 'toSnow', x: NORTH_TRAIL.x, y: NORTH_TRAIL.y, label: '↑ Белое поле', color: '#bfe0ff', dy: -12 }] : []),
+      ...((() => { const n = this.saveData.flags.matsDone ? null : this.nearestNode?.(); return n ? [{ id: 'pickups', x: n.x, y: n.y, label: 'Добыча', color: '#ffe08a' }] : []; })()),
       ...(this.saveData.flags.hknightDone ? [{ id: 'hut', x: HUT.x, y: HUT.y - 20, label: 'Хижина', color: '#e0c890' }] : []),
       ...(this.saveData.flags.cooked && !this.saveData.flags.hutCrushed
         ? [{ id: 'chop', x: CHOP_TREES[Math.min(2, this.saveData.flags.chop || 0)].x, y: CHOP_TREES[Math.min(2, this.saveData.flags.chop || 0)].y - 20, label: 'Рубить', color: '#c8a070' }] : []),

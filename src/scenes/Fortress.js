@@ -113,22 +113,23 @@ export class FortressScene extends FieldScene {
     }
 
     // Стены, башни, донжон
+    // в бою с Брамом всё это рушится (collapseArena), поэтому запоминаем
     L.blocks.forEach((b) => {
-      this.add.image(b.x, b.y, b.key).setOrigin(0.5, 1).setDepth(b.y - 8);
-      this.addBlock(b.x, b.y - 8, 22, 11);
+      const img = this.add.image(b.x, b.y, b.key).setOrigin(0.5, 1).setDepth(b.y - 8);
+      this.crumble.push({ obj: img, x: b.x, y: b.y, block: this.addBlock(b.x, b.y - 8, 22, 11), wall: true });
       const m = L.meta[b.key];
-      m.lit.forEach(([lx, ly]) => light(b.x - 16 + lx, b.y - m.h + ly, 0.28, 0.7, 0xffc070, 0.08));
+      m.lit.forEach(([lx, ly]) => light(b.x - 16 + lx, b.y - m.h + ly, 0.28, 0.7, 0xffc070, 0.08, true));
     });
 
     // Факелы у дверей
     L.torches.forEach((t) => {
-      this.add.image(t.x, t.y, 'torch').setOrigin(0.5, 0).setDepth(t.y + 60);
-      light(t.x, t.y + 2, 0.5, 0.9, 0xffd080, 0.15);
-      light(t.x, t.y + 30, 2.4, 0.3, WARM, 0.1);
-      this.add.particles(t.x, t.y + 1, 'px', {
+      this.crumble.push({ obj: this.add.image(t.x, t.y, 'torch').setOrigin(0.5, 0).setDepth(t.y + 60) });
+      light(t.x, t.y + 2, 0.5, 0.9, 0xffd080, 0.15, true);
+      light(t.x, t.y + 30, 2.4, 0.3, WARM, 0.1, true);
+      this.crumble.push({ obj: this.add.particles(t.x, t.y + 1, 'px', {
         speedY: { min: -30, max: -14 }, speedX: { min: -4, max: 4 }, lifespan: { min: 200, max: 500 },
         scale: { start: 1.2, end: 0 }, tint: [0xffd070, 0xff8a2a], blendMode: 'ADD', frequency: 60,
-      }).setDepth(6101);
+      }).setDepth(6101) });
     });
     // Жаровни во дворе
     L.braziers.forEach((b) => {
@@ -196,8 +197,8 @@ export class FortressScene extends FieldScene {
     this.crumble.forEach((c, i) => {
       if (c.block) this.obstacles.remove(c.block, true, true);   // проход открыт сразу
       if (c.x !== undefined) {
-        this.time.delayedCall(i * 60, () => {
-          this.sfx('s_hit', { volume: 0.4, rate: 0.6 });
+        this.time.delayedCall(i * 18, () => {
+          if (i % 4 === 0) this.sfx('s_hit_heavy', { volume: 0.5, rate: 0.5 + Math.random() * 0.3 });
           this.dustPuff?.(c.x, c.y);
           for (let k = 0; k < 8; k++) {
             const d = this.add.image(c.x, c.y - 8, 'px').setTint(0x6a6078).setScale(Phaser.Math.FloatBetween(1.5, 3)).setDepth(c.y + 3);
@@ -205,11 +206,11 @@ export class FortressScene extends FieldScene {
           }
         });
       }
-      this.tweens.add({ targets: c.obj, alpha: 0, scaleY: 0.1, duration: 500, delay: i * 60, onComplete: () => c.obj.destroy?.() });
+      this.tweens.add({ targets: c.obj, alpha: 0, scaleY: 0.1, duration: 500, delay: i * 18, onComplete: () => c.obj.destroy?.() });
     });
     this.crumble = [];
     this.cameras.main.shake(700, 0.016);
-    this.time.delayedCall(300, () => this.announce('Двор рушится', 'Негде спрятаться — зато есть где увернуться.'));
+    this.time.delayedCall(300, () => this.announce('Брам рушит цитадель', 'Ни стен, ни укрытий. Только ты, он и ровный камень.'));
   }
 
   onKill(e) {
