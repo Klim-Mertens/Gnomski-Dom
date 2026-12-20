@@ -7,16 +7,15 @@ import { originY } from '../data/spriteFrames.js';
 import { CELLAR, MASTER } from '../data/texts.js';
 
 // Глава V: подвал мастера Гурьяна. Суета на время: герой бегает по подвалу, а беды сыплются со всех сторон.
-//  грязь — встань рядом и держи E, пока не выметешь; из грязи получается мешок мусора;
-//  мусор и полные вёдра — неси в люк (E — взять, E у люка — выбросить);
-//  течь в бочке — принеси пустое ведро со стойки и подставь (E); ведро наполнится — снова в люк;
+//  грязь — встань рядом и держи E, пока не выметешь;
+//  течь в бочке — встань у бочки и держи E, пока не заткнёшь; забытая течь разливается новой грязью;
 //  крысы бегут к мешкам с зерном — бей метлой (Пробел / J / клик).
 // Каждая брошенная беда поднимает «Срач». Дошёл до 100% — мастер выгоняет. Продержись до конца раунда.
 // В первый раз в конце метла задевает бочку «Покоя» — а там Гниль.
 
 const W = 640, H = 270;   // по вертикали весь подвал влезает в экран, листается только вбок
 const FLOOR = { x: 14, y: 76, w: W - 28, h: H - 82 };   // где можно ходить
-const ROUND_S = 60;
+const ROUND_S = 75;
 const START = { x: 320, y: 170 };
 const HATCH = { x: 300, y: 238 };          // люк для мусора
 const STAND = { x: 384, y: 106 };         // стойка с вёдрами
@@ -30,7 +29,7 @@ const MESS = { dirt: 0.5, trash: 0.35, rat: 0.6, ratEat: 2.6, leak: 1.1, full: 0
 const ORDERS = {
   dirt: ['Грязь! Вон там! Мети!', 'Кто тут насрал? Убрать!', 'Опять натоптали, сволочи!'],
   rat: ['Крыса! К мешкам бежит! Бей!', 'Крысы в зерне! Метлой её!', 'Вон, вон серая! Дави!'],
-  leak: ['Бочка течёт! Ведро, живо!', 'Течь! Подставь ведро, пока не залило!', 'Капает! Ведро тащи!'],
+  leak: ['Бочка течёт! Заткни, живо!', 'Течь! Затыкай, пока не залило!', 'Капает! Пробку вбей, бестолочь!'],
   full: ['Ведро полное! Вылей в люк!', 'Ведро до краёв — в люк его!'],
   good: ['Во! Можешь, когда хочешь!', 'Шустрый! Взял бы в подмастерья.', 'Так держать!'],
   bad: ['Да что ж такое-то!', 'Ты убираешь или в гостях?!', 'Срач растёт, бездельник!'],
@@ -266,11 +265,11 @@ export class CellarScene extends Phaser.Scene {
     o.push(this.add.rectangle(SW / 2, 124, 400, 170, 0x07040c, 0.94).setStrokeStyle(1, 0xe0b040).setScrollFactor(0).setDepth(z));
     add(txt(this, SW / 2, 54, 'ПОДВАЛ МАСТЕРА', 12, '#e0b040', { origin: 0.5, bold: true }));
     add(txt(this, SW / 2, 72, `Продержись ${ROUND_S} секунд: убирай, что орёт Гурьян.\nЕсли «Срач» дойдёт до 100% — выгонят.`, 8, '#e8dccc', { origin: [0.5, 0], align: 'center', wrap: 380 }));
-    [['Грязь', 'встань рядом и держи E'], ['Крыса', 'ударь метлой: Пробел или клик']].forEach(([a, b], i) => {
-      add(txt(this, SW / 2 - 150, 108 + i * 16, a, 9, '#6ff0e0', { bold: true }));
-      add(txt(this, SW / 2 - 90, 108 + i * 16, b, 9, '#c8bcd0'));
+    [['Грязь', 'встань рядом и держи E'], ['Течь', 'встань у бочки и держи E — заткнуть'], ['Крыса', 'ударь метлой: Пробел или клик']].forEach(([a, b], i) => {
+      add(txt(this, SW / 2 - 150, 104 + i * 13, a, 9, '#6ff0e0', { bold: true }));
+      add(txt(this, SW / 2 - 90, 104 + i * 13, b, 9, '#c8bcd0'));
     });
-    add(txt(this, SW / 2, 146, 'Ходить — WASD или стрелки', 8, '#c8bcd0', { origin: 0.5 }));
+    add(txt(this, SW / 2, 150, 'Ходить — WASD или стрелки', 8, '#c8bcd0', { origin: 0.5 }));
     this.rulesMusic = add(txt(this, SW / 2, 164, '', 8, '#ffe08a', { origin: 0.5 }));
     add(txt(this, SW / 2, 177, 'L — своя музыка · Delete — встроенная', 7, '#8a7e98', { origin: 0.5 }));
     add(txt(this, SW / 2, 196, 'Пробел или клик — начать', 9, '#ffe08a', { origin: 0.5, bold: true }));
@@ -312,8 +311,9 @@ export class CellarScene extends Phaser.Scene {
   spawnTask(kind) {
     const e = this.elapsed();
     if (!kind) {
-      const pool = ['dirt', 'dirt', 'rat'];   // для простоты: только грязь и крысы
-      if (e > 25) pool.push('rat');
+      const pool = ['dirt', 'dirt', 'rat'];   // три беды: грязь, крысы, течь
+      if (e > 8) pool.push('leak');
+      if (e > 25) pool.push('rat', 'leak');
       kind = Phaser.Utils.Array.GetRandom(pool);
     }
     const free = (x, y) => !this.tasks.some((t) => Math.hypot(t.x - x, t.y - y) < 44)
@@ -328,14 +328,14 @@ export class CellarScene extends Phaser.Scene {
       if (this.tasks.filter((tt) => tt.kind === 'rat').length >= 3) return this.spawnTask('dirt');
       const h = Phaser.Utils.Array.GetRandom(HOLES);
       const img = this.add.sprite(h.x, h.y, 'wolf').setOrigin(0.5, 0.95).setScale(0.6).setTint(0xb0a498).play('wolf_walk').setDepth(h.y);
-      t = { kind, x: h.x, y: h.y, img, speed: Phaser.Math.Between(26, 36) + e * 0.25, eating: false, seed: Math.random() * 10 };
+      t = { kind, x: h.x, y: h.y, img, speed: Phaser.Math.Between(30, 40) + e * 0.25, eating: false, seed: Math.random() * 10 };
       this.sfx('s_yelp', { volume: 0.25, rate: 2.4 });
     } else if (kind === 'leak') {
       const b = Phaser.Utils.Array.GetRandom(this.barrels.filter((bb) => !this.tasks.some((tt) => tt.barrel === bb)));
       if (!b || this.tasks.filter((tt) => tt.kind === 'leak' && !tt.bucket).length >= 2) return this.spawnTask('dirt');
       const puddle = this.add.image(b.x, b.y + 18, 'c_puddle').setScale(0.6).setDepth(-2);
       const drip = this.add.particles(b.x + 8, b.y - 14, 'px', { speedY: { min: 30, max: 50 }, gravityY: 200, lifespan: 220, scale: 1.4, tint: 0x6a9ac8, frequency: 110 }).setDepth(b.y + 1);
-      t = { kind, x: b.x, y: b.y + 20, barrel: b, puddle, drip, bucket: null, fill: 0 };
+      t = { kind, x: b.x, y: b.y + 20, barrel: b, puddle, drip, bucket: null, fill: 0, progress: 0, nextMud: this.time.now + 9000 };
     } else return;
     t.mark = txt(this, t.x, t.y - 30, '!', 12, '#ff6a5a', { origin: 0.5, bold: true, strokeThickness: 3 }).setDepth(1500);
     this.tweens.add({ targets: t.mark, y: t.mark.y - 5, duration: 300, yoyo: true, repeat: -1 });
@@ -381,16 +381,19 @@ export class CellarScene extends Phaser.Scene {
     // подметание: держи E у грязи
     if (sweeping) {
       const t = sweeping;
-      t.progress += dt / 0.9;
+      t.progress += dt / (t.kind === 'leak' ? 1.4 : 1.0);   // заткнуть бочку дольше, чем подмести
       if (time > (this.nextSweepFx || 0)) {
         this.nextSweepFx = time + 200;
-        this.sfx('s_sweep', { volume: 0.5, vary: 0.3 });
-        this.dust.explode(6, t.x, t.y);
+        if (t.kind === 'leak') this.sfx('s_chop', { volume: 0.35, rate: 1.6, vary: 0.2 });
+        else { this.sfx('s_sweep', { volume: 0.5, vary: 0.3 }); this.dust.explode(6, t.x, t.y); }
         h.setFlipX(t.x < h.x);
         h.play({ key: `${this.heroId}_attack`, frameRate: 40 }); h.lock = time + 200;
       }
-      t.img.setScale(3.2 * (1 - t.progress * 0.7));
-      if (t.progress >= 1) this.doneDirt(t);
+      if (t.kind === 'leak') { if (t.progress >= 1) this.donePlug(t); }
+      else {
+        t.img.setScale(3.2 * (1 - t.progress * 0.7));
+        if (t.progress >= 1) this.doneDirt(t);
+      }
     }
 
     // беды тикают
@@ -408,7 +411,7 @@ export class CellarScene extends Phaser.Scene {
     // новые беды: в начале раз в ~4,5 с, к концу — раз в ~2 с
     const e = this.elapsed();
     if (time > this.nextSpawn) {
-      this.nextSpawn = time + Phaser.Math.Linear(4200, 2100, Math.min(1, e / ROUND_S)) * Phaser.Math.FloatBetween(0.8, 1.2);
+      this.nextSpawn = time + Phaser.Math.Linear(3800, 1900, Math.min(1, e / ROUND_S)) * Phaser.Math.FloatBetween(0.8, 1.2);
       if (this.tasks.length < 8) this.spawnTask();
     }
     this.drawHints();
@@ -420,8 +423,8 @@ export class CellarScene extends Phaser.Scene {
   sweepTarget() {
     if (this.carry) return null;
     const h = this.hero;
-    let best = null, bd = 38;
-    this.tasks.forEach((t) => { if (t.kind !== 'dirt') return; const d = Math.hypot(t.x - h.x, t.y - h.y); if (d < bd) { bd = d; best = t; } });
+    let best = null, bd = 40;
+    this.tasks.forEach((t) => { if (t.kind !== 'dirt' && t.kind !== 'leak') return; const d = Math.hypot(t.x - h.x, t.y - h.y); if (d < bd) { bd = d; best = t; } });
     return best;
   }
 
@@ -432,6 +435,18 @@ export class CellarScene extends Phaser.Scene {
     this.sfx('s_click', { volume: 0.4 });
     this.chaos = Math.max(0, this.chaos - 3);
     this.dust.explode(12, x, y);
+  }
+
+  donePlug(t) {
+    this.stats.leak++;
+    const { puddle } = t;
+    t.puddle = null;
+    this.removeTask(t);
+    this.sfx('s_metal', { volume: 0.5, rate: 0.8 });
+    this.chaos = Math.max(0, this.chaos - 4);
+    // лужа подсыхает сама
+    this.tweens.add({ targets: puddle, alpha: 0, duration: 2500, onComplete: () => puddle.destroy() });
+    if (Math.random() < 0.3) this.masterSay(Phaser.Utils.Array.GetRandom(ORDERS.good));
   }
 
   updateRat(t, dt) {
@@ -471,6 +486,18 @@ export class CellarScene extends Phaser.Scene {
       return 0.2;
     }
     t.puddle.setScale(Math.min(3.2, t.puddle.scale + dt * 0.12));
+    // забытая течь разливается: раз в 9 с рядом появляется новая грязь
+    if (this.time.now > t.nextMud) {
+      t.nextMud = this.time.now + 9000;
+      if (this.tasks.length < 9) {
+        const x = Phaser.Math.Clamp(t.x + Phaser.Math.Between(-40, 40), 50, W - 50), y = t.y + Phaser.Math.Between(26, 50);
+        const img = this.add.image(x, y, 'c_mold').setScale(3.2).setDepth(-1);
+        const nt = { kind: 'dirt', x, y, img, progress: 0 };
+        nt.mark = txt(this, x, y - 30, '!', 12, '#ff6a5a', { origin: 0.5, bold: true, strokeThickness: 3 }).setDepth(1500);
+        this.tasks.push(nt);
+        this.sfx('s_splash', { volume: 0.3 });
+      }
+    }
     return MESS.leak;
   }
 
@@ -553,7 +580,7 @@ export class CellarScene extends Phaser.Scene {
     let hint = null, at = null;
     const dirt = this.sweepTarget();
     if (dirt) {
-      hint = 'держи E — мести'; at = dirt;
+      hint = dirt.kind === 'leak' ? 'держи E — заткнуть' : 'держи E — мести'; at = dirt;
       g.lineStyle(2, 0x6ff0e0).beginPath().arc(dirt.x, dirt.y, 16, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, dirt.progress)).strokePath();
     } else if (c && c.kind !== 'bucket' && this.near(HATCH.x, HATCH.y, 50)) { hint = 'E — в люк'; at = HATCH; }
     else if (c?.kind === 'bucket') {
@@ -688,7 +715,7 @@ export class CellarScene extends Phaser.Scene {
     this.resultObjs = [
       this.add.rectangle(SW / 2, 120, 380, 140, 0x07040c, 0.94).setStrokeStyle(1, 0xe0b040).setScrollFactor(0).setDepth(z),
       add(txt(this, SW / 2, 62, this.survived ? `Порядок в подвале: ${pct}%` : 'Выгнали! Срач победил', 12, '#e0b040', { origin: 0.5, bold: true })),
-      add(txt(this, SW / 2, 84, `Выметено: ${s.dirt} · мусора в люк: ${s.trash} · крыс: ${s.rat} · течей: ${s.leak} · вёдер: ${s.full}`, 8, '#e8dccc', { origin: 0.5 })),
+      add(txt(this, SW / 2, 84, `Выметено: ${s.dirt} · течей заткнуто: ${s.leak} · крыс: ${s.rat}`, 8, '#e8dccc', { origin: 0.5 })),
       add(txt(this, SW / 2, 110, `${MASTER}: «${grade}»`, 8, '#ffd8a0', { origin: 0.5, wrap: 350, align: 'center' })),
       add(txt(this, SW / 2, 154, 'R — ещё раз · L — своя музыка · Пробел — выйти в город', 8, '#ffe08a', { origin: 0.5 })),
     ];
