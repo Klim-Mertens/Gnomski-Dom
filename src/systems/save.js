@@ -21,7 +21,7 @@ export function defaultSave(hero) {
       crazyDone: false, marishkaDone: false, rotaDone: false, doorKnocked: false, hknightDone: false,
       ch5Seen: false, cellarDone: false, snowSeen: false, snowDone: false,
       // глава IV, часть 2: хижина
-      matsDone: false, hutBuilt: false, cooked: false, hutCrushed: false, truffleTaken: false, truffleShown: false, tripped: false,
+      matsDone: false, hutBuilt: false, cooked: false, hutCrushed: false, truffleGrown: false, truffleTaken: false, truffleShown: false, tripped: false,
     },
     trust: { valder: 0, edrik: 0, yarka: 0 },
   };

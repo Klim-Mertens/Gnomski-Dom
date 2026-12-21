@@ -49,6 +49,7 @@ export const HutMixin = {
     this.dropInteractable(this.hutIt); this.hutIt = null;
     const add = (o) => { this.hutLayer.push(o); return o; };
     if (!this.chapter4()) return;
+    if (f.hutCrushed && !f.truffleGrown && !this.busy) f.truffleGrown = true;   // вышли посреди сцены — гриб уже вырос
     if (!f.hutBuilt) {
       // пустая поляна: колышки и сложенные в кучу материалы
       add(this.add.image(HUT.x, HUT.y, 'hut_site').setOrigin(0.5, 0.9).setDepth(HUT.y - 30));
@@ -442,7 +443,28 @@ export const HutMixin = {
     this.busy = true;
     this.player.setVelocity(0);
     this.player.setFlipX(this.player.x > CHOP_TREES[i].x);
-    this.chopGame(i, 0.34 - i * 0.07, () => this.fellTree(i));
+    const go = () => { this.showRec(true); this.chopGame(i, 0.34 - i * 0.07, () => this.fellTree(i)); };
+    if (i === 0 && !this.chopIntroSeen) { this.chopIntroSeen = true; this.playScript(this.chopCast(CHOP_LINES.intro), go); }
+    else go();
+  },
+
+  // Кто снимает на камеру и кто ему поддакивает — двое спутников того, за кого играют
+  chopCast(lines) {
+    const ids = this.companions.map((c) => c.cid);
+    const cam = ids.includes('edrik') ? 'edrik' : ids[0];
+    const other = ids.find((k) => k !== cam) || 'hero';
+    return lines.map(([k, t]) => [k === 'cam' ? cam : k === 'other' ? other : (k === this.heroId ? 'hero' : k), t]);
+  },
+
+  // Значок записи в углу экрана, пока «снимают»
+  showRec(on) {
+    if (!on) { this.recUi?.forEach((o) => o.destroy()); this.recUi = null; return; }
+    if (this.recUi) return;
+    const W = this.scale.width;
+    const dot = this.add.circle(W - 64, 52, 4, 0xff2a2a).setScrollFactor(0).setDepth(9700);
+    const t = txt(this, W - 56, 52, 'REC', 8, '#ff6a5a', { origin: [0, 0.5], bold: true, strokeThickness: 3 }).setScrollFactor(0).setDepth(9700);
+    this.tweens.add({ targets: dot, alpha: 0.15, duration: 500, yoyo: true, repeat: -1 });
+    this.recUi = [dot, t];
   },
 
   // Мини-игра: бегунок ходит по полосе, Пробел — удар. Попал в зелёное — щепки летят, промах — топор застрял.
@@ -521,8 +543,7 @@ export const HutMixin = {
         f.chop = i + 1; save(this.saveData);
         if (!tr.onHut) {
           this.tweens.add({ targets: tr.img, alpha: 0, duration: 800, delay: 900, onComplete: () => tr.img.setVisible(false).setAlpha(1).setAngle(0) });
-          this.busy = false;
-          this.ambientSay(this.player, i === 0 ? CHOP_LINES.first : CHOP_LINES.second, '#e8dccc');
+          this.time.delayedCall(500, () => this.playScript(this.chopCast(CHOP_LINES.wow[i]), () => { this.busy = false; }));
           return;
         }
         this.hutCrash(tr);
@@ -546,7 +567,7 @@ export const HutMixin = {
       const d = this.add.image(HUT.x + Phaser.Math.Between(-40, 40), HUT.y - Phaser.Math.Between(0, 40), 'px').setTint(Phaser.Utils.Array.GetRandom([0x8a7a60, 0x6a5a40, 0x9a9a9a])).setScale(Phaser.Math.FloatBetween(1.5, 3.5)).setDepth(HUT.y + 5);
       this.tweens.add({ targets: d, y: d.y - Phaser.Math.Between(10, 40), x: d.x + Phaser.Math.Between(-30, 30), alpha: 0, duration: 1100, onComplete: () => d.destroy() });
     }
-    this.time.delayedCall(1600, () => this.playScript(CHOP_LINES.crash, () => this.bearScene()));
+    this.time.delayedCall(1600, () => this.playScript(this.chopCast([CHOP_LINES.wowHut, ...CHOP_LINES.crash]), () => { this.showRec(false); this.bearScene(); }));
   },
 
   bearScene() {
@@ -601,17 +622,30 @@ export const HutMixin = {
       tr.destroy();
       this.drawHutState();
       this.playScript(CHOP_LINES.growth, () => {
-        this.busy = false;
         this.hutCamOff();
-        this.philosophyCard(CHOP_LINES.phrase);
+        // задание про гриб появляется только после философской фразы
+        this.philosophyCard(CHOP_LINES.phrase, () => {
+          this.busy = false;
+          this.saveData.flags.truffleGrown = true; save(this.saveData);
+        });
       });
     });
   },
 
-  philosophyCard(str) {
-    const W = this.scale.width;
-    const t = txt(this, W / 2, 80, `«${str}»`, 10, '#e8dccc', { origin: 0.5, align: 'center', wrap: 380, strokeThickness: 3 }).setScrollFactor(0).setDepth(9800).setAlpha(0);
-    this.tweens.add({ targets: t, alpha: 1, duration: 1200, hold: 6000, yoyo: true, onComplete: () => t.destroy() });
+  // Философская фраза: тёмная плашка с рамкой поверх всего, реплики над головами на это время молчат
+  philosophyCard(str, onDone) {
+    const W = this.scale.width, H = this.scale.height;
+    const t = txt(this, W / 2, H / 2 - 30, `«${str}»`, 10, '#f0e6d6', { origin: 0.5, align: 'center', wrap: 340, strokeThickness: 2 });
+    const b = t.getBounds();
+    const bg = this.add.rectangle(W / 2, H / 2 - 30, b.width + 36, b.height + 26, 0x0a0710, 0.92).setStrokeStyle(1, 0xc8a060);
+    const inner = this.add.rectangle(W / 2, H / 2 - 30, b.width + 28, b.height + 18).setStrokeStyle(1, 0x5a4630);
+    const all = [bg, inner, t];
+    all.forEach((o) => o.setScrollFactor(0).setDepth(9995).setAlpha(0));
+    t.setDepth(9996);
+    this.player.sayText?.destroy();
+    this.companions.forEach((c) => c.sayText?.destroy());
+    this.nextBarkAt = this.time.now + 9000;
+    this.tweens.add({ targets: all, alpha: 1, duration: 1200, hold: 6000, yoyo: true, onComplete: () => { all.forEach((o) => o.destroy()); onDone?.(); } });
   },
 
   // ---------- ТРЮФЕЛЬ ----------
