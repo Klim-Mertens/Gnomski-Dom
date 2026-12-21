@@ -36,6 +36,12 @@ export const ENEMY_TYPES = {
     combo: [['slam'], ['slash', 'slash', 'slam'], ['charge', 'slam'], ['slash', 'thrust'], ['leap']],
     combo2: [['spin'], ['wave', 'slash'], ['leap', 'slam'], ['charge', 'charge', 'slam'], ['slash', 'slash', 'spin']],
     combo3: [['spin', 'spin'], ['wave', 'wave', 'wave'], ['charge', 'leap', 'slam'], ['leap', 'spin'], ['slash', 'slash', 'thrust', 'spin']] },
+  // Босс главы VII. Удары gore/stomp/rotcall — в Source.js (customStrike), antler — обычный взмах рогами.
+  moose: { hp: 1100, dmg: 16, speed: 54, xp: 340, reach: 84, windup: [560, 860], chainGap: 420, body: [96, 18, -8, 60], smear: 0x8ae060,
+    poise: true, boss: true, windFrame: 3, hitR: 64, name: 'Гнилой Лось', gapMoves: [['gore']], rage: ['Лось звереет', 'ЛОСЬ В ЯРОСТИ'],
+    combo: [['stomp'], ['gore'], ['antler', 'antler'], ['antler', 'stomp']],
+    combo2: [['rotcall'], ['gore', 'gore'], ['antler', 'gore'], ['stomp', 'antler']],
+    combo3: [['gore', 'gore', 'stomp'], ['stomp', 'stomp'], ['rotcall', 'gore'], ['antler', 'antler', 'stomp'], ['gore', 'antler', 'gore']] },
 };
 // урон врагов растёт с уровнем отряда: в начале бьют несильно
 const enemyDmgMul = (lvl) => Math.min(1.3, 0.6 + 0.08 * (lvl - 1));
@@ -1183,7 +1189,7 @@ export class FieldScene extends Phaser.Scene {
           // умный босс: не даёт держаться на дистанции — стреляет волной или прыгает на героя
           if (e.T.boss && best > 150 && time > (e.nextGap || 0)) {
             e.nextGap = time + (e.phase >= 3 ? 2200 : 3600);
-            this.startEnemyCombo(e, time, meta, Math.random() < 0.5 ? ['wave'] : ['leap']);
+            this.startEnemyCombo(e, time, meta, e.T.gapMoves ? Phaser.Utils.Array.GetRandom(e.T.gapMoves) : Math.random() < 0.5 ? ['wave'] : ['leap']);
             break;
           }
           if (best <= e.T.reach) this.startEnemyCombo(e, time, meta);
@@ -1210,7 +1216,7 @@ export class FieldScene extends Phaser.Scene {
         case 'lunge':
           if (!e.hitDone) {
             targets.forEach((cand) => {
-              if (!e.hitDone && Phaser.Math.Distance.Between(e.x, e.y, cand.x, cand.y) < (e.T.boss ? 46 : 28)) { e.hitDone = true; this.damageTarget(cand, e.dmg, e); }
+              if (!e.hitDone && Phaser.Math.Distance.Between(e.x, e.y, cand.x, cand.y) < (e.T.hitR || (e.T.boss ? 46 : 28))) { e.hitDone = true; this.damageTarget(cand, e.dmg, e); }
             });
           }
           if (time > e.until) { e.setVelocity(0); this.afterStrike(e, time, meta); }
@@ -1248,6 +1254,7 @@ export class FieldScene extends Phaser.Scene {
   enemyStrike(e, tg, move, time, targets) {
     const a = Phaser.Math.Angle.Between(e.x, e.y, tg.x, tg.y);
     this.oneShot(e, 'attack', { frameRate: 16, startFrame: e.T.windFrame ? e.T.windFrame + 1 : 0 });
+    if (this.customStrike?.(e, tg, move, time)) return;   // особые удары босса локации
     if (move === 'slam') return this.bossSlam(e, tg, time);
     if (move === 'spin') return this.bossSpin(e, tg, time);
     if (move === 'leap') return this.bossLeap(e, tg, time);
@@ -1329,7 +1336,8 @@ export class FieldScene extends Phaser.Scene {
     this.cameras.main.shake(400, 0.012);
     this.cameras.main.flash(300, 120, 255, 230);
     this.sfx('s_rage', { volume: 0.9 });
-    this.floatText(e.x, e.y - 90, ph === 2 ? 'Брам звереет' : 'БРАМ В ЯРОСТИ', '#ff6a5a', 11);
+    const rage = e.T.rage || ['Брам звереет', 'БРАМ В ЯРОСТИ'];
+    this.floatText(e.x, e.y - 90, rage[ph - 2], '#ff6a5a', 11);
   }
 
   // Кольцо урона вокруг точки: герой внутри эллипса получает удар
@@ -1386,6 +1394,22 @@ export class FieldScene extends Phaser.Scene {
   }
 
   // Полоса здоровья босса внизу экрана
+  // Философская фраза: тёмная плашка с рамкой поверх всего, реплики над головами на это время молчат
+  philosophyCard(str, onDone) {
+    const W = this.scale.width, H = this.scale.height;
+    const t = txt(this, W / 2, H / 2 - 30, `«${str}»`, 10, '#f0e6d6', { origin: 0.5, align: 'center', wrap: 340, strokeThickness: 2 });
+    const b = t.getBounds();
+    const bg = this.add.rectangle(W / 2, H / 2 - 30, b.width + 36, b.height + 26, 0x0a0710, 0.92).setStrokeStyle(1, 0xc8a060);
+    const inner = this.add.rectangle(W / 2, H / 2 - 30, b.width + 28, b.height + 18).setStrokeStyle(1, 0x5a4630);
+    const all = [bg, inner, t];
+    all.forEach((o) => o.setScrollFactor(0).setDepth(9995).setAlpha(0));
+    t.setDepth(9996);
+    this.player.sayText?.destroy();
+    this.companions.forEach((c) => c.sayText?.destroy());
+    this.nextBarkAt = this.time.now + 9000;
+    this.tweens.add({ targets: all, alpha: 1, duration: 1200, hold: 6000, yoyo: true, onComplete: () => { all.forEach((o) => o.destroy()); onDone?.(); } });
+  }
+
   showBossBar(e) {
     const W = this.scale.width, H = this.scale.height;
     this.bossBar?.forEach((o) => o.destroy());

@@ -40,7 +40,7 @@ export class ForestScene extends FieldScene {
       { id: 'campfire', x: CAMPFIRE.x, y: CAMPFIRE.y, label: 'Костёр (отдых)', color: '#ffb860' },
       { id: 'hermit', x: HERMIT_POS.x, y: HERMIT_POS.y, label: 'Отшельник', color: '#6ff0e0' },
       { id: 'toCity', x: EAST_EXIT.x + 10, y: EAST_EXIT.y, label: '→ Остенград', color: '#e0b040', dy: 10 },
-      ...(this.saveData.flags.cellarDone ? [{ id: 'toSnow', x: NORTH_TRAIL.x, y: NORTH_TRAIL.y, label: '↑ Белое поле', color: '#bfe0ff', dy: -12 }] : []),
+      ...(this.saveData.flags.cellarDone ? [{ id: 'toSnow', x: NORTH_TRAIL.x, y: NORTH_TRAIL.y, label: this.saveData.flags.snowDone ? '↑ Исток Гнили' : '↑ Белое поле', color: '#bfe0ff', dy: -12 }] : []),
       ...((() => { const n = this.saveData.flags.matsDone ? null : this.nearestNode?.(); return n ? [{ id: 'pickups', x: n.x, y: n.y, label: 'Добыча', color: '#ffe08a' }] : []; })()),
       ...(this.saveData.flags.hknightDone ? [{ id: 'hut', x: HUT.x, y: HUT.y - 20, label: 'Хижина', color: '#e0c890' }] : []),
       ...(this.saveData.flags.cooked && !this.saveData.flags.hutCrushed
@@ -52,7 +52,7 @@ export class ForestScene extends FieldScene {
 
   onEnter() {
     if (this.entry === 'retreat') return this.playScript(RETREAT_TALK);
-    if (this.entry === 'snow') return this.playScript([['hero', 'Обратно в Хмарь. Никогда не думал, что буду рад этому лесу.']]);
+    if (this.entry === 'snow') return this.playScript([['hero', this.saveData.flags.sourceDone ? 'Хмарь. Даже туман сегодня какой-то не такой зелёный.' : 'Обратно в Хмарь. Никогда не думал, что буду рад этому лесу.']]);
     if (this.entry !== 'start') return;
     this.dialogue.show(HEROES.valder.name, POKOY_TALK.valder,
       () => this.dialogue.show(HEROES.edrik.name, POKOY_TALK.edrik,
@@ -194,6 +194,11 @@ export class ForestScene extends FieldScene {
     const f = this.saveData.flags;
     this.registry.set('stinkUntil', 0);
     if (!f.snowSeen) { f.snowSeen = true; return this.leaveTo('Chapter', { chapter: 'snow', next: 'Snow', entry: 'forest' }); }
+    // глава VII: поле уже пройдено, к Истоку ведёт санный след в обход
+    if (f.snowDone) {
+      if (!f.ch7Seen) { f.ch7Seen = true; return this.leaveTo('Chapter', { chapter: 'source', next: 'Source', entry: 'forest' }); }
+      return this.leaveTo('Source', { entry: 'forest' });
+    }
     this.leaveTo('Snow', { entry: 'forest' });
   }
 

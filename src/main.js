@@ -15,6 +15,7 @@ import { FortressScene } from './scenes/Fortress.js';
 import { ChapterScene } from './scenes/Chapter.js';
 import { SnowScene } from './scenes/Snow.js';
 import { CellarScene } from './scenes/Cellar.js';
+import { SourceScene } from './scenes/Source.js';
 import { DevScene, toggleDev } from './scenes/Dev.js';
 
 // Внутреннее разрешение 480x270 — растягивается до экрана ровно в целое число раз.
@@ -35,7 +36,7 @@ const game = new Phaser.Game({
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   physics: { default: 'arcade', arcade: { debug: false } },
   input: { gamepad: true },
-  scene: [BootScene, IntroScene, TitleScene, ChapterScene, ForestScene, CityScene, FortressScene, HudScene, BottlesScene, MapScene, SnowScene, CellarScene, CookingScene, DevScene],
+  scene: [BootScene, IntroScene, TitleScene, ChapterScene, ForestScene, CityScene, FortressScene, SourceScene, HudScene, BottlesScene, MapScene, SnowScene, CellarScene, CookingScene, DevScene],
 });
 
 // Для отладки из консоли браузера: window.game.scene.getScene('Forest')

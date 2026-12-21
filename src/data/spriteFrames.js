@@ -10,6 +10,7 @@ export const SPRITE_FRAMES = {
   hollow: { w: 86, h: 130, feet: 100 },
   hknight: { w: 164, h: 194, feet: 144 },
   bear: { w: 115, h: 86, feet: 67 },
+  moose: { w: 217, h: 186, feet: 154 },
 };
 export const frameOf = (key) => SPRITE_FRAMES[key] || OLD;
 // Точка опоры спрайта по вертикали (ноги) — для setOrigin(0.5, originY(key))
