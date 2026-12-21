@@ -15,7 +15,7 @@ export const QUESTS = [
     where: 'Forest', target: 'pickups', done: (f) => f.matsDone },
   { id: 'build', text: 'Построй хижину на поляне у костра', where: 'Forest', target: 'hut', done: (f) => f.hutBuilt },
   { id: 'cook', text: 'Приготовь ужин на костре', where: 'Forest', target: 'campfire', done: (f) => f.cooked },
-  { id: 'chop', text: (f) => `Сруби три сухих дерева у хижины на дрова (${f.chop || 0}/3)`, where: 'Forest', target: 'chop', done: (f) => f.hutCrushed },
+  { id: 'chop', text: (f) => `Сруби три сухих дерева у хижины на дрова (${f.chop || 0}/3)`, where: 'Forest', target: 'chop', done: (f) => f.truffleGrown || f.truffleTaken },
   { id: 'truffle', text: 'Сорви светящийся Гриб Кордицепс с медвежьей кучи', where: 'Forest', target: 'hut', done: (f) => f.truffleTaken },
   { id: 'hermit2', text: 'Покажи Гриб Кордицепс отшельнику', where: 'Forest', target: 'hermit', done: (f) => f.truffleShown },
   { id: 'cellar', text: 'Остенград: мастер Гурьян ищет работников в подвал', where: 'City', target: 'master', done: (f) => f.cellarDone },

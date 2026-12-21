@@ -14,7 +14,7 @@ const BACKUP_KEY = 'gnomski-dom-save-backup';
 const CHAIN = [
   'bottlesDone', 'seenCity', 'cityIntro', 'crazyDone', 'marishkaDone', 'bazaarDone',
   'seenFortress', 'fortressIntro', 'rotaDone', 'doorKnocked', 'hknightDone',
-  'matsDone', 'hutBuilt', 'cooked', 'hutCrushed', 'truffleTaken', 'truffleShown',
+  'matsDone', 'hutBuilt', 'cooked', 'hutCrushed', 'truffleGrown', 'truffleTaken', 'truffleShown',
   'ch5Seen', 'cellarDone', 'snowSeen', 'snowDone',
 ];
 const upTo = (flag) => (flag ? CHAIN.slice(0, CHAIN.indexOf(flag) + 1) : []);

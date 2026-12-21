@@ -25,7 +25,7 @@ const LEAKY = [{ x: 100, y: 76 }, { x: 180, y: 76 }, { x: 450, y: 76 }, { x: 530
 const ROT_BARREL = { x: 310, y: 76 };
 const MASTER_POS = { x: 580, y: 118 };
 // сколько «срача» в секунду добавляет каждая брошенная беда
-const MESS = { dirt: 0.5, trash: 0.35, rat: 0.6, ratEat: 2.6, leak: 1.1, full: 0.8 };
+const MESS = { dirt: 0.6, trash: 0.35, rat: 0.7, ratEat: 3.2, leak: 1.3, full: 0.8 };
 const ORDERS = {
   dirt: ['Грязь! Вон там! Мети!', 'Кто тут насрал? Убрать!', 'Опять натоптали, сволочи!'],
   rat: ['Крыса! К мешкам бежит! Бей!', 'Крысы в зерне! Метлой её!', 'Вон, вон серая! Дави!'],
@@ -296,7 +296,7 @@ export class CellarScene extends Phaser.Scene {
       this.tweens.add({ targets: n, y: n.y - 34, x: n.x + Phaser.Math.Between(-12, 12), alpha: 0, duration: 1400, onComplete: () => n.destroy() });
     } });
     // пара бед сразу, чтобы не скучать
-    this.spawnTask('dirt'); this.spawnTask('dirt');
+    this.spawnTask('dirt'); this.spawnTask('dirt'); this.spawnTask('rat');
   }
 
   clearTasks() {
@@ -405,14 +405,14 @@ export class CellarScene extends Phaser.Scene {
       else if (t.kind === 'leak') rate += this.updateLeak(t, dt);
       else if (t.kind === 'full') rate += MESS.full;
     }
-    this.chaos = Phaser.Math.Clamp(this.chaos + (rate - 1.1) * dt * 1.6, 0, 100);
+    this.chaos = Phaser.Math.Clamp(this.chaos + (rate - 0.9) * dt * 2.3, 0, 100);   // срач копится быстро
     this.chaosSum += this.chaos * dt; this.chaosN += dt;
 
     // новые беды: в начале раз в ~4,5 с, к концу — раз в ~2 с
     const e = this.elapsed();
     if (time > this.nextSpawn) {
-      this.nextSpawn = time + Phaser.Math.Linear(3800, 1900, Math.min(1, e / ROUND_S)) * Phaser.Math.FloatBetween(0.8, 1.2);
-      if (this.tasks.length < 8) this.spawnTask();
+      this.nextSpawn = time + Phaser.Math.Linear(3200, 1500, Math.min(1, e / ROUND_S)) * Phaser.Math.FloatBetween(0.8, 1.2);
+      if (this.tasks.length < 10) this.spawnTask();
     }
     this.drawHints();
     this.updateHud();
