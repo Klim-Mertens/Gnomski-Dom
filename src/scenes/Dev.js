@@ -16,6 +16,7 @@ const CHAIN = [
   'seenFortress', 'fortressIntro', 'rotaDone', 'doorKnocked', 'hknightDone',
   'matsDone', 'hutBuilt', 'cooked', 'hutCrushed', 'truffleGrown', 'truffleTaken', 'truffleShown',
   'ch5Seen', 'cellarDone', 'snowSeen', 'snowDone',
+  'ch7Seen', 'sourceSeen', 'sourceGuards', 'sourceBurned', 'mooseDone', 'sourceDone',
 ];
 const upTo = (flag) => (flag ? CHAIN.slice(0, CHAIN.indexOf(flag) + 1) : []);
 
@@ -42,15 +43,21 @@ const POINTS = [
   { label: 'Подвал: суета на время (с бочкой)', flags: 'ch5Seen', scene: 'City', entry: 'forest', then: (s) => { s.player.setPosition(330, 830); s.openCellar(true); } },
   { group: 'Глава VI. Белое поле' },
   { label: 'Белое поле: связка на верёвке', flags: 'snowSeen', scene: 'Snow', entry: 'forest' },
-  { label: 'После поля: продолжение следует', flags: 'snowDone', scene: 'Forest', entry: 'snow' },
+  { label: 'После поля: назад в лес', flags: 'snowDone', scene: 'Forest', entry: 'snow' },
+  { group: 'Глава VII. Исток Гнили' },
+  { label: 'Исток: охрана обоза', flags: 'ch7Seen', scene: 'Source', entry: 'forest' },
+  { label: 'Исток: поджечь бочки', flags: 'sourceGuards', scene: 'Source', entry: 'forest' },
+  { label: 'Босс: Гнилой Лось', flags: 'sourceBurned', scene: 'Source', entry: 'forest' },
+  { label: 'Кордицепс в Исток', flags: 'mooseDone', scene: 'Source', entry: 'forest', then: (s) => s.player.setPosition(480, 330) },
+  { label: 'После Истока: продолжение следует', flags: 'sourceDone', scene: 'Forest', entry: 'snow' },
   { group: 'Заставки глав' },
-  ...['city', 'fortress', 'hut', 'cellar', 'snow'].map((ch) => ({
-    label: `Заставка: ${{ city: 'Остенград', fortress: 'Цитадель', hut: 'Хижина', cellar: 'Подвал мастера', snow: 'Белое поле' }[ch]}`,
+  ...['city', 'fortress', 'hut', 'cellar', 'snow', 'source'].map((ch) => ({
+    label: `Заставка: ${{ city: 'Остенград', fortress: 'Цитадель', hut: 'Хижина', cellar: 'Подвал мастера', snow: 'Белое поле', source: 'Исток Гнили' }[ch]}`,
     chapter: ch,
-    flags: { city: 'bottlesDone', fortress: 'bazaarDone', hut: 'hknightDone', cellar: 'truffleShown', snow: 'cellarDone' }[ch],
+    flags: { city: 'bottlesDone', fortress: 'bazaarDone', hut: 'hknightDone', cellar: 'truffleShown', snow: 'cellarDone', source: 'snowDone' }[ch],
     scene: 'Chapter',
-    next: { city: 'City', fortress: 'Fortress', hut: 'Forest', cellar: 'City', snow: 'Snow' }[ch],
-    entry: { city: 'forest', fortress: 'city', hut: 'retreat', cellar: 'forest', snow: 'forest' }[ch],
+    next: { city: 'City', fortress: 'Fortress', hut: 'Forest', cellar: 'City', snow: 'Snow', source: 'Source' }[ch],
+    entry: { city: 'forest', fortress: 'city', hut: 'retreat', cellar: 'forest', snow: 'forest', source: 'forest' }[ch],
   })),
 ];
 
@@ -130,7 +137,7 @@ export class DevScene extends Phaser.Scene {
     data.level = this.level;
     upTo(p.flags).forEach((f) => { data.flags[f] = true; });
     if (data.flags.hutCrushed) data.flags.chop = 3;   // три дерева срублены
-    data.loc = { Forest: 'forest', City: 'city', Fortress: 'fortress' }[p.next || p.scene] || 'forest';
+    data.loc = { Forest: 'forest', City: 'city', Fortress: 'fortress', Source: 'source' }[p.next || p.scene] || 'forest';
     save(data);
     this.registry.set('stinkUntil', 0);
     audio(this.game).sfx('s_click');

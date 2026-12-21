@@ -4,7 +4,7 @@ import { preloadAudio, audio } from '../systems/audio.js';
 import { txt } from '../systems/ui.js';
 import { frameOf } from '../data/spriteFrames.js';
 
-export const SPRITES = ['valder', 'valder_hammer', 'valder_halberd', 'edrik', 'yarka', 'hollow', 'wolf', 'hermit', 'merchant', 'marishka', 'crazy', 'guard', 'soldier', 'archer', 'hknight', 'bear'];
+export const SPRITES = ['valder', 'valder_hammer', 'valder_halberd', 'edrik', 'yarka', 'hollow', 'wolf', 'hermit', 'merchant', 'marishka', 'crazy', 'guard', 'soldier', 'archer', 'hknight', 'bear', 'moose'];
 export const FRAME = 80;
 const FPS = { idle: 5, walk: 10, attack: 14, dodge: 16, hurt: 8, dead: 1, die: 10 };
 
@@ -39,6 +39,7 @@ export class BootScene extends Phaser.Scene {
       'cs3_sky', 'cs3_cliffs', 'cs3_fortress', 'cs3_fog_far', 'cs3_fog_near',
       // глава IV: хижина, материалы, еда
       'hut_site', 'hut', 'hut_ruin', 'pile', 'truffle', 'stump',
+      'source_ground',
       'mat_stick', 'mat_log', 'mat_stone', 'mat_iron', 'mat_cone', 'mat_shroom', 'food_shroom', 'food_hare', 'food_bread',
     ].forEach((k) => this.load.image(k, G + k + '.png'));
     preloadAudio(this);

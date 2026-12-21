@@ -20,6 +20,11 @@ export const QUESTS = [
   { id: 'hermit2', text: 'Покажи Гриб Кордицепс отшельнику', where: 'Forest', target: 'hermit', done: (f) => f.truffleShown },
   { id: 'cellar', text: 'Остенград: мастер Гурьян ищет работников в подвал', where: 'City', target: 'master', done: (f) => f.cellarDone },
   { id: 'snow', text: 'Пройди Белое поле к северу от костра — к истоку Гнили', where: 'Forest', target: 'toSnow', done: (f) => f.snowDone },
+  { id: 'source', text: 'Вернись к Истоку Гнили — от костра на север, по санному следу', where: 'Forest', target: 'toSnow', done: (f) => f.sourceSeen },
+  { id: 'guards', text: 'Перебей охрану обоза Регента у Истока', where: 'Source', target: 'camp', done: (f) => f.sourceGuards },
+  { id: 'burn', text: 'Подожги бочки «Покоя»', where: 'Source', target: 'barrels', done: (f) => f.sourceBurned },
+  { id: 'moose', text: 'Одолей Гнилого Лося', where: 'Source', target: 'spring', done: (f) => f.mooseDone },
+  { id: 'plant', text: 'Брось Гриб Кордицепс в Исток Гнили', where: 'Source', target: 'spring', done: (f) => f.sourceDone },
   { id: 'end', text: 'Продолжение следует', where: 'Forest', target: 'campfire', done: () => false },
 ];
 
@@ -27,13 +32,15 @@ export const LOCATIONS = [
   { key: 'Forest', name: 'Лес Хмарь', seen: () => true },
   { key: 'City', name: 'Остенград', seen: (f) => f.seenCity },
   { key: 'Fortress', name: 'Цитадель', seen: (f) => f.seenFortress },
+  { key: 'Source', name: 'Исток Гнили', seen: (f) => f.sourceSeen },
 ];
 
 // Как пройти из одной локации в другую: какой выход искать на карте
 const ROUTE = {
-  Forest: { City: 'toCity', Fortress: 'toCity' },
-  City: { Forest: 'toForest', Fortress: 'toFortress' },
-  Fortress: { City: 'toCity', Forest: 'toCity' },
+  Forest: { City: 'toCity', Fortress: 'toCity', Source: 'toSnow' },
+  City: { Forest: 'toForest', Fortress: 'toFortress', Source: 'toForest' },
+  Fortress: { City: 'toCity', Forest: 'toCity', Source: 'toCity' },
+  Source: { Forest: 'toForest', City: 'toForest', Fortress: 'toForest' },
 };
 const LOC_NAME = Object.fromEntries(LOCATIONS.map((l) => [l.key, l.name]));
 

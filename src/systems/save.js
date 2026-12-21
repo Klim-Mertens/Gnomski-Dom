@@ -14,12 +14,13 @@ export function defaultSave(hero) {
     level: 1,
     xp: 0,
     bonus: { str: 0, dex: 0, con: 0, wil: 0 }, // очки, вложенные игроком
-    loc: 'forest',                             // где герой: forest | city | fortress
+    loc: 'forest',                             // где герой: forest | city | fortress | source
     // все сюжетные флаги должны быть перечислены здесь: при загрузке остальные отбрасываются
     flags: {
       bottlesDone: false, seenCity: false, cityIntro: false, bazaarDone: false, seenFortress: false, fortressIntro: false,
       crazyDone: false, marishkaDone: false, rotaDone: false, doorKnocked: false, hknightDone: false,
       ch5Seen: false, cellarDone: false, snowSeen: false, snowDone: false,
+      ch7Seen: false, sourceSeen: false, sourceGuards: false, sourceBurned: false, mooseDone: false, sourceDone: false,
       // глава IV, часть 2: хижина
       matsDone: false, hutBuilt: false, cooked: false, hutCrushed: false, truffleGrown: false, truffleTaken: false, truffleShown: false, tripped: false,
     },
@@ -43,7 +44,7 @@ export function validate(raw) {
   s.flags.mats = {};
   for (const k of MAT_KEYS) { const n = clampInt(rf.mats?.[k], 0, 20, 0); if (n) s.flags.mats[k] = n; }
   s.flags.matsTaken = Array.isArray(rf.matsTaken) ? rf.matsTaken.filter((x) => typeof x === 'string' || Number.isInteger(x)).slice(0, 60) : [];
-  s.loc = ['forest', 'city', 'fortress'].includes(raw.loc) ? raw.loc : 'forest';
+  s.loc = ['forest', 'city', 'fortress', 'source'].includes(raw.loc) ? raw.loc : 'forest';
   for (const k of Object.keys(s.trust)) s.trust[k] = clampInt(raw.trust?.[k], 0, 100, 0);
   return s;
 }

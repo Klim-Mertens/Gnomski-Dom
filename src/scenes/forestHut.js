@@ -632,21 +632,6 @@ export const HutMixin = {
     });
   },
 
-  // Философская фраза: тёмная плашка с рамкой поверх всего, реплики над головами на это время молчат
-  philosophyCard(str, onDone) {
-    const W = this.scale.width, H = this.scale.height;
-    const t = txt(this, W / 2, H / 2 - 30, `«${str}»`, 10, '#f0e6d6', { origin: 0.5, align: 'center', wrap: 340, strokeThickness: 2 });
-    const b = t.getBounds();
-    const bg = this.add.rectangle(W / 2, H / 2 - 30, b.width + 36, b.height + 26, 0x0a0710, 0.92).setStrokeStyle(1, 0xc8a060);
-    const inner = this.add.rectangle(W / 2, H / 2 - 30, b.width + 28, b.height + 18).setStrokeStyle(1, 0x5a4630);
-    const all = [bg, inner, t];
-    all.forEach((o) => o.setScrollFactor(0).setDepth(9995).setAlpha(0));
-    t.setDepth(9996);
-    this.player.sayText?.destroy();
-    this.companions.forEach((c) => c.sayText?.destroy());
-    this.nextBarkAt = this.time.now + 9000;
-    this.tweens.add({ targets: all, alpha: 1, duration: 1200, hold: 6000, yoyo: true, onComplete: () => { all.forEach((o) => o.destroy()); onDone?.(); } });
-  },
 
   // ---------- ТРЮФЕЛЬ ----------
   takeTruffle() {
