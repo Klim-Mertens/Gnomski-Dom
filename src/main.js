@@ -16,6 +16,7 @@ import { ChapterScene } from './scenes/Chapter.js';
 import { SnowScene } from './scenes/Snow.js';
 import { CellarScene } from './scenes/Cellar.js';
 import { SourceScene } from './scenes/Source.js';
+import { EndingScene } from './scenes/Ending.js';
 import { DevScene, toggleDev } from './scenes/Dev.js';
 import { PauseScene, openPause } from './scenes/Pause.js';
 import { installHold } from './systems/hold.js';
@@ -38,7 +39,7 @@ const game = new Phaser.Game({
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   physics: { default: 'arcade', arcade: { debug: false } },
   input: { gamepad: true },
-  scene: [BootScene, IntroScene, TitleScene, ChapterScene, ForestScene, CityScene, FortressScene, SourceScene, HudScene, BottlesScene, MapScene, SnowScene, CellarScene, CookingScene, DevScene, PauseScene],
+  scene: [BootScene, IntroScene, TitleScene, ChapterScene, ForestScene, CityScene, FortressScene, SourceScene, HudScene, BottlesScene, MapScene, SnowScene, CellarScene, CookingScene, EndingScene, DevScene, PauseScene],
 });
 
 installHold(game);

@@ -22,6 +22,7 @@ const MOOSE_PHASES = [
 const PERCH = { x: 480, y: 420 };          // где Лось встаёт в третьей фазе — чистое место южнее родника
 const SHROOMS = 4;                         // сколько грибов в щите
 const OPEN_MS = 6500;                      // сколько он открыт, когда щит сбит
+const DAWN = 0xfff0e0;                     // цвет воздуха, когда Исток очищен
 const POOL_MS = 7000;                      // сколько живёт лужа Гнили после топота
 
 export class SourceScene extends FieldScene {
@@ -30,7 +31,7 @@ export class SourceScene extends FieldScene {
   spawnPoint() { return { x: SOUTH.x, y: SOUTH.y - 24 }; }
   respawnPoint() { return { x: SOUTH.x, y: SOUTH.y - 34 }; }
   mapGround() { return 'source_ground'; }
-  calmMusic() { return 'm_snow'; }
+  calmMusic() { return this.saveData.flags.sourceDone ? 'm_dawn' : 'm_source'; }
   mapMarkers() {
     const f = this.saveData.flags;
     const m = [{ id: 'toForest', x: SOUTH.x, y: SOUTH.y, label: '↓ Хмарь', color: '#8ad0a0' }];
@@ -68,6 +69,7 @@ export class SourceScene extends FieldScene {
     for (let i = 0; i < 10; i++) {
       const x = rnd.between(120, W - 120), y = rnd.between(140, H - 120);
       if (Phaser.Math.Distance.Between(x, y, SPRING.x, SPRING.y) < 140 || Math.abs(x - SOUTH.x) < 60) continue;
+      if (BARRELS.some((b) => Phaser.Math.Distance.Between(x, y, b.x, b.y) < 60)) continue;
       const img = this.add.image(x, y, `rock${i % 2}`).setOrigin(0.5, 0.8).setScale(2).setDepth(y).setTint(0xb8c0c8);
       this.crumble.push({ obj: img, x, y, block: this.addBlock(x, y - 2, 26, 10) });
     }
@@ -88,6 +90,8 @@ export class SourceScene extends FieldScene {
     this.springIt = this.addInteractable(SPRING.x, SPRING.y + 24, 60, SOURCE.plantLabel, '#d8ff9a', () => this.plant(), -70);
     if (f.sourceDone) this.healSpring(true);
 
+    this.decorate(rnd);
+
     // лагерь обоза: сани и бочки «Покоя»
     const sled = this.add.graphics().setDepth(SLED.y);
     sled.fillStyle(0x4a3424).fillRect(SLED.x - 30, SLED.y - 18, 60, 14).fillStyle(0x6a4a30).fillRect(SLED.x - 30, SLED.y - 18, 60, 3);
@@ -105,10 +109,48 @@ export class SourceScene extends FieldScene {
     });
   }
 
+  // Детали: светящиеся грибы у родника, кости, факелы лагеря, луна на снегу
+  decorate(rnd) {
+    const f = this.saveData.flags;
+    this.rotShrooms = [];
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + rnd.realInRange(-0.15, 0.15), r = rnd.realInRange(1, 1.7);
+      const x = SPRING.x + Math.cos(a) * 82 * r, y = SPRING.y + Math.sin(a) * 42 * r;
+      const s = this.add.image(x, y, 'mat_shroom').setOrigin(0.5, 0.9).setScale(rnd.realInRange(0.5, 1)).setDepth(y).setTint(0x9aff70);
+      const g = this.add.image(x, y - 6, 'glow').setScale(0.45).setTint(0x8aff60).setAlpha(0.5).setBlendMode('ADD').setDepth(6100);
+      this.tweens.add({ targets: g, alpha: 0.2, duration: rnd.between(900, 1900), yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+      this.rotShrooms.push({ s, g });
+    }
+    // кости тех, кто пил из родника
+    const bones = this.add.graphics().setDepth(-4);
+    for (let i = 0; i < 14; i++) {
+      const x = rnd.between(260, 700), y = rnd.between(200, 560);
+      if (Phaser.Math.Distance.Between(x, y, SPRING.x, SPRING.y) < 90) continue;
+      bones.fillStyle(0x9a9580, 0.9);
+      if (i % 3 === 0) { bones.fillEllipse(x, y, 9, 7).fillStyle(0x2a2820, 1).fillRect(x - 3, y - 1, 2, 2).fillRect(x + 1, y - 1, 2, 2); } else {
+        const dx = rnd.between(5, 9), dy = rnd.between(-3, 3);
+        bones.lineStyle(2, 0x9a9580, 0.9).lineBetween(x, y, x + dx, y + dy).fillRect(x - 1, y - 2, 3, 4).fillRect(x + dx - 1, y + dy - 2, 3, 4);
+      }
+    }
+    // факелы вокруг обоза — тёплые пятна в холодной ночи
+    if (!f.mooseDone) [[250, 470], [420, 440], [600, 500], [740, 480]].forEach(([x, y]) => {
+      const t = this.add.image(x, y, 'torch').setOrigin(0.5, 1).setDepth(y);
+      const l1 = this.add.image(x, y - 22, 'glow').setScale(2.8).setTint(0xff9a40).setAlpha(0.42).setBlendMode('ADD').setDepth(6100);
+      const l2 = this.add.image(x, y - 26, 'glow').setScale(0.5).setTint(0xffd890).setAlpha(0.8).setBlendMode('ADD').setDepth(6101);
+      this.tweens.add({ targets: [l1, l2], alpha: '-=0.12', duration: rnd.between(130, 240), yoyo: true, repeat: -1 });
+      this.crumble.push({ obj: t }, { obj: l1 }, { obj: l2 });
+    });
+    // лунный свет пятнами на снегу
+    for (let i = 0; i < 6; i++) {
+      this.add.image(rnd.between(120, W - 120), rnd.between(160, H - 80), 'glow').setScale(rnd.realInRange(4, 6), rnd.realInRange(1.6, 2.4))
+        .setTint(0xa8c0ff).setAlpha(0.22).setBlendMode('ADD').setDepth(5950);
+    }
+  }
+
   buildAtmosphere() {
     const sw = this.scale.width, sh = this.scale.height;
     // холодная ночь: синеватый сумрак поверх всего, огни и Гниль — поверх сумрака
-    this.night = this.add.rectangle(0, 0, sw, sh, 0x6a76a4).setOrigin(0).setScrollFactor(0).setDepth(5900).setBlendMode('MULTIPLY');
+    this.night = this.add.rectangle(0, 0, sw, sh, this.saveData.flags.sourceDone ? DAWN : 0x94a0cc).setOrigin(0).setScrollFactor(0).setDepth(5900).setBlendMode('MULTIPLY');
     this.fogA = this.add.tileSprite(0, 0, sw, sh, 'fog0').setOrigin(0).setScrollFactor(0).setDepth(6200).setTint(0x9ad0a0).setAlpha(0.35);
     this.fogB = this.add.tileSprite(0, 0, sw, sh, 'fog1').setOrigin(0).setScrollFactor(0).setDepth(6201).setTint(0xa0b0d0).setAlpha(0.3);
     // снег и зелёные споры в воздухе
@@ -567,8 +609,8 @@ export class SourceScene extends FieldScene {
           this.healSpring(false);
           this.time.delayedCall(2200, () => this.playScript(SOURCE.healed, () => {
             this.philosophyCard(SOURCE.phrase, () => {
-              this.busy = false;
-              this.ambientSay(this.player, SOURCE.leave, '#e8dccc');
+              // карточка итогов, а после неё — Хмарь
+              this.leaveTo('Ending', {});
             });
           }));
         },
@@ -585,6 +627,21 @@ export class SourceScene extends FieldScene {
     this.springPool.fillColor = 0x5a7a8a;
     this.springGlow.setTint(0xfff0c0);
     this.tweens.add({ targets: this.springGlow, alpha: 0.25, duration: d });
+    // светает: воздух теплеет, вокруг родника пробивается трава, гнилые грибы гаснут
+    if (this.night) this.tweens.addCounter({ from: 0, to: 100, duration: d, onUpdate: (tw) => {
+      const c = Phaser.Display.Color.Interpolate.ColorWithColor(Phaser.Display.Color.ValueToColor(0x94a0cc), Phaser.Display.Color.ValueToColor(DAWN), 100, tw.getValue());
+      this.night.fillColor = Phaser.Display.Color.GetColor(c.r, c.g, c.b);
+    } });
+    this.springIt.label.setText('[E] родник');
+    this.rotShrooms.forEach(({ s, g }) => { s.setTint(0xd8c0a0); this.tweens.killTweensOf(g); this.tweens.add({ targets: g, alpha: 0, duration: d }); });
+    const rnd = new Phaser.Math.RandomDataGenerator(['spring']);
+    for (let i = 0; i < 34; i++) {
+      const a = rnd.realInRange(0, Math.PI * 2), r = rnd.realInRange(1, 2.4);
+      const x = SPRING.x + Math.cos(a) * 74 * r, y = SPRING.y + Math.sin(a) * 38 * r;
+      const p = this.add.image(x, y, rnd.pick(['fern0', 'fern1', 'bush1'])).setOrigin(0.5, 0.95).setDepth(y).setScale(instant ? 0.7 : 0);
+      if (!instant) this.tweens.add({ targets: p, scale: rnd.realInRange(0.5, 0.9), duration: 900, delay: 500 + r * 1100, ease: 'Back.out' });
+    }
+    this.musicMode = null; this.nextMusicCheck = 0;
     const cover = this.add.rectangle(W / 2, H / 2, W, H, 0xc8d0dc, 0).setDepth(-9);
     this.tweens.add({ targets: cover, fillAlpha: 0.28, duration: d });
   }

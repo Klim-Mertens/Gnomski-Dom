@@ -750,6 +750,54 @@ def theme_snow():
     return tr.render(0.6)
 
 
+def _bell(f, dur):
+    """Ледяной колокольчик: чистый тон с чуть расстроенным обертоном."""
+    t = np.linspace(0, dur, int(dur * SR), endpoint=False)
+    return (np.sin(2 * np.pi * f * t) + 0.35 * np.sin(2 * np.pi * f * 2.76 * t)) * np.exp(-t * 2.2) * 0.6
+
+
+def theme_source():
+    """Исток Гнили: ре минор, 56 BPM. Гул из-под земли, колыбельная на расстроенных колокольчиках, капли."""
+    tr = Track(56, 16)
+    roots = ["D3", "D3", "A#2", "A2", "D3", "D#3", "A#2", "A2"]
+    for bar in range(16):
+        r = n(roots[bar % 8])
+        tr.note(pad, bar * 4, 4.3, r - 12, 0.55)
+        tr.chord(choir, bar * 4, 4.3, [r + 12, r + 15, r + 19], 0.22)
+        tr.add(bar * 4, taiko(1.4), 0.32)            # земля «дышит»: два глухих удара, как сердце
+        tr.add(bar * 4 + 0.45, taiko(1.0), 0.2)
+    lull = [(0, "D5", 1), (1, "F5", 1), (2, "E5", 2), (4, "D5", 1), (5, "A4", 1), (6, "A#4", 2),
+            (8, "D5", 1), (9, "F5", 1), (10, "G5", 2), (12, "F5", 1), (13, "E5", 1), (14, "C#5", 2)]
+    for rep, start in enumerate((8, 40)):
+        for b, name, d in lull:
+            tr.note(_bell, start + b, d + 1.5, n(name), 0.5)
+            tr.note(_bell, start + b + 0.06, d + 1.2, n(name) + 0.35, 0.18)   # расстроенная тень — Гниль подпевает
+    for b, name, d in [(28, "A4", 4), (32, "A#4", 4), (36, "A4", 3), (58, "D5", 5)]:
+        tr.note(flute, b, d, n(name), 0.35)
+    for _ in range(26):                              # капли
+        tr.note(_bell, rng.uniform(0, 62), 0.7, n("D6") + int(rng.integers(0, 4)) * 3, rng.uniform(0.05, 0.14))
+    return tr.render(0.6)
+
+
+def theme_dawn():
+    """Исток очищен и карточка итогов: ре мажор, 72 BPM. Тёплая лютня и флейта — та же колыбельная, но в мажоре."""
+    tr = Track(72, 16)
+    prog = [["D3", "A3", "D4", "F#4"], ["G2", "D3", "G3", "B3"], ["B2", "F#3", "B3", "D4"], ["A2", "E3", "A3", "C#4"]]
+    for bar in range(16):
+        ch = [n(x) for x in prog[bar % 4]]
+        for k, idx in enumerate([0, 1, 2, 3, 2, 1, 2, 1]):
+            tr.note(pluck, bar * 4 + k * 0.5, 1.6, ch[idx], 0.5)
+        tr.chord(pad, bar * 4, 4.2, ch[1:], 0.25)
+        tr.note(bass, bar * 4, 3.6, ch[0] - 12, 0.4)
+    tune = [(0, "D5", 1), (1, "F#5", 1), (2, "E5", 2), (4, "D5", 1), (5, "A4", 1), (6, "B4", 2),
+            (8, "D5", 1), (9, "F#5", 1), (10, "G5", 2), (12, "F#5", 1), (13, "E5", 1), (14, "D5", 2)]
+    for start, inst, v in ((16, flute, 0.55), (40, flute, 0.6)):
+        for b, name, d in tune:
+            tr.note(inst, start + b, d, n(name), v)
+            tr.note(_bell, start + b, d + 1, n(name) + 12, 0.12)
+    return tr.render(0.5)
+
+
 def sfx_snow_step():
     """Хруст снега под ногой."""
     L = int(0.16 * SR); t = np.arange(L) / SR
@@ -826,7 +874,7 @@ def build():
     music = {"m_title": theme_title, "m_forest": theme_forest, "m_battle": theme_battle,
              "m_campfire": theme_campfire, "m_bottles": theme_bottles,
              "m_city": theme_city, "m_boss": theme_boss, "m_bazaar": theme_bazaar, "m_fortress": theme_fortress,
-             "m_cellar": theme_cellar, "m_snow": theme_snow}
+             "m_cellar": theme_cellar, "m_snow": theme_snow, "m_source": theme_source, "m_dawn": theme_dawn}
     import sys
     only = next((a.split("=", 1)[1].split(",") for a in sys.argv if a.startswith("--only=")), None)
     if only:   # перегенерировать только указанные файлы

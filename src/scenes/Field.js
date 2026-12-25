@@ -424,7 +424,8 @@ export class FieldScene extends Phaser.Scene {
   // ---------- ЦИКЛ ----------
   update(time, delta) {
     this.updateWorld(time, delta);
-    this.saveData.stats.time += Math.min(delta, 100);
+    const dtPlay = Math.min(delta, 100);
+    this.saveData.stats.time += dtPlay; this.saveData.stats[this.heroId] += dtPlay;
     if (!this.dead && !this.leaving) this.tutor.update(delta);
     if (this.dead || this.levelUpOpen || this.leaving) return;
     const dt = delta / 1000;
@@ -966,6 +967,7 @@ export class FieldScene extends Phaser.Scene {
     const facingHit = (Math.cos(ang) > 0) === e.flipX;
     if (e.T.guard && !heavy && facingHit && e.state !== 'stagger' && Math.random() < e.T.guard) {
       e.hp -= dmg * 0.15;
+      if (e.hp <= 0) { this.killEnemy(e, ang); return; }   // добил сквозь щит — иначе солдат остался бы стоять бессмертным
       this.sparks.explode(8, e.x - Math.cos(ang) * 10, e.y - 26);
       this.sfx('s_metal', { volume: byCompanion ? 0.3 : 0.7 });
       if (!byCompanion) this.floatText(e.x, e.y - 60, 'блок', '#9ab0d8', 8);
