@@ -13,6 +13,15 @@ const SOUTH = { x: 470, y: 690 };          // санный след уходит
 const BARRELS = [{ x: 300, y: 430 }, { x: 360, y: 330 }, { x: 610, y: 330 }, { x: 680, y: 440 }];
 const SLED = { x: 540, y: 480 };
 const GUARDS = [['soldier', 330, 400], ['soldier', 640, 400], ['soldier', 480, 390], ['archer', 250, 330], ['archer', 730, 340], ['hollow', 400, 300], ['hollow', 570, 300]];
+// Гнилой Лось: фаза под каждого героя. from — с какой доли здоровья, mul — сколько урона проходит от каждого вида оружия.
+const MOOSE_PHASES = [
+  { from: 1, mul: { melee: 1.15, arrow: 0.12, magic: 0.12 }, speed: 0.9, wind: 1.1, rec: 1.5, color: 0xe8dcc0 },     // ближний бой
+  { from: 2 / 3, mul: { melee: 0.25, arrow: 0.35, magic: 1.1 }, speed: 1.1, wind: 0.9, rec: 0.9, color: 0xff8a2a },   // магия издалека
+  { from: 1 / 3, mul: { melee: 0.6, arrow: 1.6, magic: 0.6 }, speed: 1, wind: 1, rec: 1, color: 0x9aff70 },           // лук (когда щит сбит)
+];
+const PERCH = { x: 480, y: 420 };          // где Лось встаёт в третьей фазе — чистое место южнее родника
+const SHROOMS = 4;                         // сколько грибов в щите
+const OPEN_MS = 6500;                      // сколько он открыт, когда щит сбит
 const POOL_MS = 7000;                      // сколько живёт лужа Гнили после топота
 
 export class SourceScene extends FieldScene {
@@ -42,7 +51,7 @@ export class SourceScene extends FieldScene {
     this.add.image(0, 0, 'source_ground').setOrigin(0).setDepth(-10);
     this.crumble = [];   // всё, что Лось снесёт: деревья, камни, бочки, сани
     this.rotPools = [];
-    this.adds = 0;
+    this.adds = 0; this.shrooms = [];
     const rnd = new Phaser.Math.RandomDataGenerator(['source']);
 
     // мёртвый лес по краям: серые сухие деревья
@@ -121,6 +130,7 @@ export class SourceScene extends FieldScene {
     this.fogB.tilePositionY = cam.scrollY * 1.2;
     this.checkGuards();
     this.updatePools(time);
+    this.updateMoose(time);
     // назад в Хмарь
     if (!this.busy && !this.bossFight && this.player.y > H - 30 && Math.abs(this.player.x - SOUTH.x) < 70) {
       this.leaveTo('Forest', { entry: 'snow' });
@@ -148,7 +158,8 @@ export class SourceScene extends FieldScene {
 
   onRespawn() {
     this.clearEnemies();
-    this.clearPools();
+    this.clearPools(); this.clearShrooms();
+    this.mooseAura?.destroy(); this.mooseAura = null;
     this.bossFight = false; this.boss = null; this.adds = 0;
     this.bossBar?.forEach((o) => o.destroy()); this.bossBar = null;
     this.spawnEnemies();
@@ -223,7 +234,7 @@ export class SourceScene extends FieldScene {
     this.sfx('s_growl', { volume: 1, rate: 0.4 });
     cam.shake(900, 0.008);
     const e = this.spawnEnemy('moose', sx, sy);
-    e.hp = e.maxHp = 1000 + this.saveData.level * 45;
+    e.hp = e.maxHp = 1400 + this.saveData.level * 60;   // примерно поровну на три фазы
     e.state = 'intro'; e.setFlipX(false);
     e.setAlpha(0);
     this.boss = e;
@@ -241,8 +252,10 @@ export class SourceScene extends FieldScene {
         this.playScript(SOURCE.mooseRoar, () => {
           this.busy = false;
           this.showBossBar(e);
+          // засечки на полосе: где сменится фаза
+          [1 / 3, 2 / 3].forEach((k) => this.bossBar.push(this.add.rectangle(this.scale.width / 2 - 130 + 260 * k, this.scale.height - 22, 2, 8, 0xe8dccc).setScrollFactor(0).setDepth(9502)));
           cam.startFollow(this.player, true, 0.1, 0.1);
-          e.state = 'chase'; e.target = this.player;
+          this.mooseEnter(e, 1);
         });
       });
     });
@@ -268,6 +281,160 @@ export class SourceScene extends FieldScene {
     this.barrels.forEach((b) => { b.burned = true; this.dropInteractable(b.it); b.it = null; });
   }
 
+  // ---------- ФАЗЫ ЛОСЯ ----------
+  bossPhase(e) { if (e.type !== 'moose') super.bossPhase(e); }   // фазы Лося переключает updateMoose
+
+  hitMul(e, kind) {
+    if (e.type !== 'moose' || !e.phase) return e.type === 'moose' ? 0 : 1;
+    if (e.state === 'intro') return 0;                            // меняет фазу — неуязвим
+    if (e.phase === 3 && !e.open) return 0;                       // пока цел грибной щит
+    return MOOSE_PHASES[e.phase - 1].mul[kind];
+  }
+
+  // Не то оружие: раз в пару секунд напоминаем, кто здесь нужен
+  onResist(e) {
+    if (e.type !== 'moose' || !e.phase || e.state === 'intro' || this.time.now < (this.nextResist || 0)) return;
+    this.nextResist = this.time.now + 1800;
+    const ph = SOURCE.phases[e.phase - 1];
+    this.floatText(e.x, e.y - 112, e.phase === 3 ? ph.resist : `${ph.resist} Нужен: ${{ valder: 'Вальдер [1]', edrik: 'Эдрик [2]' }[ph.who]}`, '#ffe08a', 9);
+  }
+
+  // Начало фазы: рёв, неуязвимость на пару секунд, заголовок с подсказкой
+  mooseEnter(e, ph) {
+    const P = MOOSE_PHASES[ph - 1], T = SOURCE.phases[ph - 1];
+    e.phase = ph; e.state = 'intro'; e.rooted = true; e.open = false; e.comboQ = [];
+    e.speedMul = P.speed; e.windMul = P.wind; e.recMul = P.rec;
+    e.setVelocity(0); e.clearTint(); this.clearBurn(e);
+    this.clearShrooms(); this.clearPools();
+    this.mooseAura?.destroy();
+    this.mooseAura = this.add.ellipse(e.x, e.y, 130, 44).setStrokeStyle(2, P.color, 0.8).setDepth(-3);
+    this.bossBar?.[2].setText(`${e.T.name} · ${T.bar}`);
+    this.sfx('s_rage', { volume: 0.9 }); this.sfx('s_growl', { volume: 0.9, rate: 0.45 });
+    this.cameras.main.shake(500, 0.012);
+    if (ph > 1) this.cameras.main.flash(300, 160, 255, 140);
+    this.announce(T.title, T.hint);
+    const who = this.heroId === T.who ? this.player : this.companions.find((c) => c.cid === T.who && !c.down);
+    if (who) this.say(who, T.say, '#ffe08a', 2600);
+    if (ph === 3) this.tweens.add({ targets: e, x: PERCH.x, y: PERCH.y, duration: 1100, ease: 'Sine.easeInOut' });
+    this.time.delayedCall(1700, () => {
+      if (!e.active || e.hp <= 0 || e.phase !== ph) return;
+      if (ph === 3) return this.moosePerch(e);
+      e.rooted = false; e.state = 'chase'; e.target = this.player;
+    });
+  }
+
+  updateMoose(time) {
+    const e = this.boss;
+    if (!e?.active || !e.phase || e.type !== 'moose') return;
+    this.mooseAura?.setPosition(e.x, e.y);
+    e.setDepth(e.y);
+    // ни одну фазу нельзя проскочить: здоровье не падает ниже её границы
+    if (e.phase < 3 && e.state !== 'intro') {
+      const edge = e.maxHp * MOOSE_PHASES[e.phase].from;
+      if (e.hp <= edge) { e.hp = edge; this.mooseEnter(e, e.phase + 1); return; }
+    }
+    if (e.state !== 'perch') return;
+    e.setVelocity(0);
+    // грибы кружат вокруг туши
+    this.shrooms.forEach((s) => {
+      const a = s.a + time / 1500;
+      s.x = e.x + Math.cos(a) * 92; s.y = e.y - 34 + Math.sin(a) * 38;
+      s.img.setPosition(s.x, s.y + Math.sin(time / 180 + s.a) * 3).setDepth(e.y + Math.sin(a) * 40);
+      s.glow.setPosition(s.x, s.y);
+    });
+    if (e.open) {
+      if (time > e.openUntil) { this.floatText(e.x, e.y - 112, SOURCE.shieldUp, '#9aff70', 10); this.growShrooms(e); }
+      return;
+    }
+    e.setFlipX(this.player.x < e.x);
+    if (time > e.nextSpit) {
+      e.nextSpit = time + 1900;
+      this.oneShot(e, 'attack', { frameRate: 14 });
+      if (e.spitN++ % 2) this.sporeRain(e); else this.sporeFan(e);
+    }
+  }
+
+  // Последняя фаза: стоит посреди гнилого круга, близко не подойти
+  moosePerch(e) {
+    e.state = 'perch'; e.spitN = 0; e.nextSpit = this.time.now + 1200;
+    this.addPool(e.x, e.y + 4, 128, true);
+    this.growShrooms(e);
+  }
+
+  growShrooms(e) {
+    this.clearShrooms();
+    e.open = false; e.nextSpit = this.time.now + 1200;
+    this.bossBar?.[2].setText(`${e.T.name} · ${SOURCE.phases[2].bar}`);
+    for (let i = 0; i < SHROOMS; i++) {
+      const img = this.add.image(e.x, e.y - 34, 'truffle').setOrigin(0.5).setScale(0).setTint(0xd0ffb0);
+      const glow = this.add.image(e.x, e.y - 34, 'glow').setScale(0.7).setTint(0x9aff70).setAlpha(0.7).setBlendMode('ADD').setDepth(6100);
+      this.tweens.add({ targets: img, scale: 0.8, duration: 500, delay: i * 90, ease: 'Back.out' });
+      this.shrooms.push({ a: (i / SHROOMS) * Math.PI * 2, x: e.x, y: e.y - 34, hp: 3, img, glow });
+    }
+  }
+
+  clearShrooms() { this.shrooms.forEach((s) => { this.tweens.killTweensOf(s.img); s.img.destroy(); s.glow.destroy(); }); this.shrooms = []; }
+
+  // Удары героя по грибам: стрела сбивает с одного попадания, остальным нужно три
+  onSwing(inArc, ang, heavy, kind = 'melee') {
+    const e = this.boss;
+    if (!e?.active || e.state !== 'perch' || e.open) return false;
+    const s = this.shrooms.find((k) => [[0, 0], [-8, 0], [8, 0], [0, -8], [0, 8]].some(([dx, dy]) => inArc(k.x + dx, k.y + dy)));
+    if (!s) return false;
+    s.hp -= kind === 'arrow' ? 3 : heavy ? 2 : 1;
+    this.sparks.explode(6, s.x, s.y);
+    if (s.hp > 0) { this.sfx('s_hit', { volume: 0.4, rate: 1.4 }); this.tweens.add({ targets: s.img, angle: { from: -20, to: 0 }, duration: 160 }); return true; }
+    this.shrooms = this.shrooms.filter((k) => k !== s);
+    for (let i = 0; i < 10; i++) {
+      const d = this.add.image(s.x, s.y, 'px').setTint(0x9aff70).setBlendMode('ADD').setScale(2).setDepth(9000);
+      this.tweens.add({ targets: d, x: s.x + Phaser.Math.Between(-28, 28), y: s.y + Phaser.Math.Between(-28, 28), alpha: 0, duration: 450, onComplete: () => d.destroy() });
+    }
+    this.tweens.killTweensOf(s.img); s.img.destroy(); s.glow.destroy();
+    this.sfx('s_plop', { volume: 0.9, rate: 1.2 });
+    if (this.shrooms.length) this.floatText(s.x, s.y - 14, `ещё ${this.shrooms.length}`, '#d8ff9a', 9);
+    else {
+      e.open = true; e.openUntil = this.time.now + OPEN_MS;
+      this.sfx('s_growl', { volume: 0.9, rate: 0.7 });
+      this.cameras.main.shake(300, 0.01);
+      this.oneShot(e, 'hurt', { lock: OPEN_MS });
+      this.floatText(e.x, e.y - 112, SOURCE.shieldDown, '#ffe08a', 12);
+      this.bossBar?.[2].setText(`${e.T.name} · ${SOURCE.barOpen}`);
+    }
+    return true;
+  }
+
+  // Веер спор в сторону героя
+  sporeFan(e) {
+    this.sfx('s_throw', { volume: 0.8, rate: 0.6 });
+    const y = e.y - 40, a0 = Phaser.Math.Angle.Between(e.x, y, this.player.x, this.player.y - 24);
+    [-0.5, -0.25, 0, 0.25, 0.5].forEach((da) => this.spawnProjectile({ x: e.x, y, ang: a0 + da, speed: 150, dmg: this.mooseDmg() * 0.7, owner: 'enemy', tex: 'glow', scale: 0.35, add: true, tint: 0x9aff70, life: 2400 }));
+  }
+
+  // Споры сверху: круг на снегу показывает, куда упадёт, — уходи из него
+  sporeRain(e) {
+    for (let k = 0; k < 3; k++) {
+      const x = this.player.x + (k ? Phaser.Math.Between(-80, 80) : 0), y = this.player.y + (k ? Phaser.Math.Between(-50, 50) : 0);
+      const mark = this.add.ellipse(x, y, 60, 27, 0xff5a4a, 0.25).setStrokeStyle(1, 0xff8a7a, 0.9).setDepth(-3);
+      const ball = this.add.image(x, y - 170, 'glow').setTint(0x9aff70).setScale(0.5).setBlendMode('ADD').setDepth(9000).setAlpha(0);
+      this.tweens.add({ targets: ball, y, alpha: 1, duration: 950, delay: k * 120, ease: 'Quad.in', onComplete: () => {
+        ball.destroy(); mark.destroy();
+        if (!e.active || e.hp <= 0) return;
+        const dx = (this.player.x - x) / 32, dy = (this.player.y - y) / 15;
+        if (dx * dx + dy * dy < 1) this.hurtPlayer(this.mooseDmg(), null);
+        this.sfx('s_splat', { volume: 0.5 });
+        this.addPool(x, y, 26);
+      } });
+    }
+  }
+
+  mooseDmg() { return this.boss.T.dmg * Math.min(1.3, 0.6 + 0.08 * (this.saveData.level - 1)); }
+
+  // Серия оборвана сменой фазы — отложенные удары её не продолжают
+  afterStrike(e, time, meta) {
+    if (e.state === 'intro' || e.state === 'perch') return;
+    super.afterStrike(e, time, meta);
+  }
+
   // Особые удары Лося (Field.enemyStrike спрашивает сначала здесь)
   customStrike(e, tg, move, time) {
     if (e.type !== 'moose') return false;
@@ -286,16 +453,16 @@ export class SourceScene extends FieldScene {
     e.state = 'recover'; e.until = time + 1400; e.setVelocity(0);
     this.time.delayedCall(Math.round(330 * (e.windMul || 1)), () => {
       lane.destroy();
-      if (!e.active || e.hp <= 0) return;
+      if (!e.active || e.hp <= 0 || e.rooted) return;
       this.sfx('s_swing_heavy', { volume: 1, rate: 0.5 });
       this.sfx('s_growl', { volume: 0.6, rate: 0.6 });
       e.setFlipX(Math.cos(a) < 0);
       e.play({ key: 'moose_walk', frameRate: 18 });
       e.setVelocity(Math.cos(a) * 520, Math.sin(a) * 520);
       e.state = 'lunge'; e.until = this.time.now + 700; e.hitDone = false;
-      e.dmg = e.T.dmg * 1.4 * (e.phase >= 3 ? 1.15 : 1) * Math.min(1.3, 0.6 + 0.08 * (this.saveData.level - 1));
-      // в ярости за ним остаётся гнилой след
-      if (e.phase >= 3) for (let k = 1; k <= 3; k++) this.time.delayedCall(k * 180, () => e.active && this.addPool(e.x, e.y, 34));
+      e.dmg = this.mooseDmg() * 1.4;
+      // во второй фазе он весь в слизи: за тараном остаётся гнилой след
+      if (e.phase === 2) for (let k = 1; k <= 3; k++) this.time.delayedCall(k * 180, () => e.active && !e.rooted && this.addPool(e.x, e.y, 34));
     });
   }
 
@@ -303,14 +470,16 @@ export class SourceScene extends FieldScene {
   mooseStomp(e, tg, time) {
     e.state = 'recover'; e.until = time + 900 * (e.recMul || 1);
     this.time.delayedCall(160, () => {
-      if (!e.active || e.hp <= 0) return;
+      if (!e.active || e.hp <= 0 || e.rooted) return;
       this.sfx('s_hit_heavy', { volume: 1, rate: 0.45 });
       this.cameras.main.shake(320, 0.016);
+      // в первой фазе волна короче и луж нет: рядом с ним можно драться
+      if (e.phase === 1) { this.bossRing(e, e.x, e.y + 4, 92, 40, 1.2, 0xe8dcc0); return; }
       this.bossRing(e, e.x, e.y + 4, 120, 50, 1.4, 0x9aff70);
-      const n = e.phase >= 2 ? 4 : 3;
+      const n = 4;
       for (let k = 0; k < n; k++) {
         const a = (k / n) * Math.PI * 2 + Math.random();
-        this.addPool(e.x + Math.cos(a) * Phaser.Math.Between(70, 130), e.y + Math.sin(a) * Phaser.Math.Between(30, 60), e.phase >= 3 ? 42 : 34);
+        this.addPool(e.x + Math.cos(a) * Phaser.Math.Between(70, 130), e.y + Math.sin(a) * Phaser.Math.Between(30, 60), 34);
       }
     });
     this.time.delayedCall(360, () => this.afterStrike(e, this.time.now));
@@ -337,14 +506,14 @@ export class SourceScene extends FieldScene {
   }
 
   // Лужа Гнили: стоишь в ней — жжёт
-  addPool(x, y, r) {
+  addPool(x, y, r, stays = false) {
     x = Phaser.Math.Clamp(x, 40, W - 40); y = Phaser.Math.Clamp(y, 60, H - 40);
-    if (this.rotPools.length >= 10) this.rotPools[0].until = 0;   // старые лужи высыхают первыми
+    if (this.rotPools.length >= 10) { const old = this.rotPools.find((p) => p.until !== Infinity); if (old) old.until = 0; }   // старые лужи высыхают первыми
     const img = this.add.ellipse(x, y, r * 2, r * 0.9, 0x4aa030, 0.75).setDepth(-3).setScale(0.1);
     const rim = this.add.ellipse(x, y, r * 2, r * 0.9).setStrokeStyle(1, 0x9aff70, 0.8).setDepth(-3).setScale(0.1);
     this.tweens.add({ targets: [img, rim], scale: 1, duration: 300, ease: 'Back.out' });
     this.tweens.add({ targets: rim, alpha: 0.3, duration: 400, yoyo: true, repeat: -1 });
-    const p = { x, y, r, img, rim, until: this.time.now + POOL_MS };
+    const p = { x, y, r, img, rim, until: stays ? Infinity : this.time.now + POOL_MS };
     this.rotPools.push(p);
     this.sfx('s_sizzle', { volume: 0.4 });
   }
@@ -373,7 +542,8 @@ export class SourceScene extends FieldScene {
     const f = this.saveData.flags;
     f.mooseDone = true; save(this.saveData);
     this.bossFight = false;
-    this.clearPools();
+    this.clearPools(); this.clearShrooms();
+    this.mooseAura?.destroy(); this.mooseAura = null;
     this.enemies.getChildren().filter((k) => k.add && k.active).forEach((k) => this.killEnemy(k, 0));
     this.cameras.main.flash(600, 180, 255, 160);
     this.sfx('s_growl', { volume: 0.8, rate: 0.35 });
