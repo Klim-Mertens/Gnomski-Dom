@@ -14,7 +14,7 @@ export function defaultSave(hero) {
     level: 1,
     xp: 0,
     bonus: { str: 0, dex: 0, con: 0, wil: 0 }, // очки, вложенные игроком
-    loc: 'forest',                             // где герой: forest | city | fortress | source | joy | joyhouse
+    loc: 'forest',                             // где герой: forest | city | fortress | source | joy
     // все сюжетные флаги должны быть перечислены здесь: при загрузке остальные отбрасываются
     flags: {
       forestIntro: false,
@@ -25,10 +25,10 @@ export function defaultSave(hero) {
       crazyDone: false, marishkaDone: false, rotaDone: false, doorKnocked: false, hknightDone: false,
       ch5Seen: false, cellarDone: false, snowSeen: false, snowDone: false,
       ch7Seen: false, sourceSeen: false, sourceGuards: false, sourceBurned: false, mooseDone: false, sourceDone: false,
-      // глава VIII: город без грусти, Дом Счастья, бунт, Инквизитор
-      ch8Seen: false, smileDone: false, houseMar: false, houseMuz: false, houseArm: false, houseDone: false, revoltDone: false, inqDone: false,
+      // глава VIII: Инквизитор Счастья и финал с королём
+      ch8Seen: false, inqDone: false, finale: false,
       // глава IV, часть 2: хижина
-      matsDone: false, hutBuilt: false, cooked: false, hutCrushed: false, truffleGrown: false, truffleTaken: false, truffleShown: false, tripped: false,
+      hutPlan: false, matsDone: false, hutBuilt: false, cooked: false, hutCrushed: false, truffleGrown: false, truffleTaken: false, truffleShown: false, tripped: false,
     },
     stats: { time: 0, kills: 0, deaths: 0, valder: 0, edrik: 0, yarka: 0 },   // для карточки итогов; у героев — сколько за них играли, мс
     trust: { valder: 0, edrik: 0, yarka: 0 },
@@ -51,10 +51,13 @@ export function validate(raw) {
   s.flags.mats = {};
   for (const k of MAT_KEYS) { const n = clampInt(rf.mats?.[k], 0, 20, 0); if (n) s.flags.mats[k] = n; }
   s.flags.matsTaken = Array.isArray(rf.matsTaken) ? rf.matsTaken.filter((x) => typeof x === 'string' || Number.isInteger(x)).slice(0, 60) : [];
+  // сохранения до появления hutPlan: сбор уже шёл — значит, про ночлег поговорили
+  if (s.flags.matsDone || Object.keys(s.flags.mats).length) s.flags.hutPlan = true;
   // выбранное оружие: только то, что есть в игре и принадлежит этому герою
   s.weapons = {};
   for (const h of HERO_IDS) { const w = raw.weapons?.[h]; if (typeof w === 'string' && Object.hasOwn(WEAPONS, w) && WEAPONS[w].hero === h) s.weapons[h] = w; }
-  s.loc = ['forest', 'city', 'fortress', 'source', 'joy', 'joyhouse'].includes(raw.loc) ? raw.loc : 'forest';
+  // «Дома Счастья» больше нет: кто сохранился в нём, продолжит на площади
+  s.loc = raw.loc === 'joyhouse' ? 'joy' : ['forest', 'city', 'fortress', 'source', 'joy'].includes(raw.loc) ? raw.loc : 'forest';
   for (const k of Object.keys(s.stats)) { const v = raw.stats?.[k]; if (Number.isFinite(v)) s.stats[k] = Math.min(1e9, Math.max(0, Math.round(v))); }
   for (const k of Object.keys(s.trust)) s.trust[k] = clampInt(raw.trust?.[k], 0, 100, 0);
   return s;

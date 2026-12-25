@@ -16,6 +16,7 @@ export const CityEventsMixin = {
 
   spawnStreetLife() {
     const f = this.saveData.flags;
+    const Q = f.finale ? T.free.queue : T.queue, P = f.finale ? T.free.preacher : T.preacher;
     const talk = (s, label, color, name, lines) => { const it = this.addInteractable(s.x, s.y, 44, `[E] ${label}`, color, () => { s.setFlipX(this.player.x < s.x); this.dialogue.show(name, typeof lines === 'function' ? lines() : lines); }, -76); return it; };
 
     // спорит с фонарём (фонарь стоит в x=230, y=766)
@@ -28,13 +29,13 @@ export const CityEventsMixin = {
     this.add.image(612, 784, 'barrel').setOrigin(0.5, 1).setDepth(784);
     this.addBlock(612, 780, 14, 8);
     const seller = this.addNpc('merchant', 634, 786, { flip: true }).setTint(0xc8e0c0);
-    talk(seller, 'разливальщик', '#a8e0a0', T.queue.name, T.queue.seller);
+    talk(seller, f.finale ? 'продавец хлеба' : 'разливальщик', '#a8e0a0', Q.name, Q.seller);
     this.queue = [['guard', 0xffffff], ['marishka', 0xa0b0c0], ['crazy', 0xd0b0a0]].map(([k, tint], i) => this.addNpc(k, 584 - i * 27, 784).setTint(tint));
-    talk(this.queue[2], 'последний в очереди', '#e8dccc', T.queue.last, T.queue.talk);
+    talk(this.queue[2], 'последний в очереди', '#e8dccc', T.queue.last, Q.talk);
 
     // проповедник «Покоя» на восточной улице — для тех, кто гуляет
     const pr = this.preacher = this.addNpc('hermit', 1040, 792).setTint(0xb8a8d8);
-    talk(pr, 'проповедник', '#d0a0ff', T.preacher.name, T.preacher.talk);
+    talk(pr, 'проповедник', '#d0a0ff', P.name, P.talk);
     this.flock = [[1000, 824, 'merchant'], [1030, 838, 'guard'], [1066, 832, 'crazy']].map(([x, y, k], i) => this.addNpc(k, x, y, { flip: x > 1040 }).setTint([0xa0a0b8, 0xb0a8a0, 0x98a8b0][i]));
   },
 
@@ -48,7 +49,7 @@ export const CityEventsMixin = {
 
     // фоновые фразы: только рядом и не поверх других
     if (time > (this.nextStreet || 0)) {
-      const c = [[this.lampMan, T.lamp.shouts], [this.queue[0], T.queue.shouts], [this.preacher, T.preacher.shouts]].find(([s]) => dist(s) < 130);
+      const c = [[this.lampMan, T.lamp.shouts], [this.queue[0], (f.finale ? T.free : T).queue.shouts], [this.preacher, (f.finale ? T.free : T).preacher.shouts]].find(([s]) => dist(s) < 130);
       if (c && this.ambientSay(c[0], Phaser.Utils.Array.GetRandom(c[1]), '#d8d0e0')) this.nextStreet = time + 7000;
     }
 

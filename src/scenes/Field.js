@@ -71,7 +71,7 @@ export class FieldScene extends Phaser.Scene {
     this.dead = false; this.levelUpOpen = false; this.dodging = false; this.leaving = false;
     this.interactables = []; this.exits = []; this.npcs = [];
     this.nextAttack = 0; this.lungeUntil = 0; this.invuln = 0; this.nextBarkAt = 0;
-    this.clearAnnounce = null;
+    this.clearAnnounce = null; this.announcing = false;
     // объект сцены живёт между заходами: сбрасываем всё, что могло остаться от прерванной сцены
     this.busy = false; this.cinematic = false; this.blocking = false; this.charge = null;
     this.chopActive = false; this.recUi = null; this.bossFight = false; this.boss = null; this.bossBar = null; this.bossRef = null;
@@ -208,13 +208,14 @@ export class FieldScene extends Phaser.Scene {
       mk(92, small, 10, '#e8dccc', { strokeThickness: 3, align: 'center', wrap: W - 60 }),
     ];
     this.tweens.add({ targets: t, alpha: 1, duration: 400 });
+    this.announcing = true;   // подписи «[E] …» не лезут поверх надписи
     let left = Math.max(5000, this.readMs(big + small));
     const tick = this.time.addEvent({ delay: 100, loop: true, callback: () => {
       if (this.dialogue.active || (left -= 100) > 0) return;
-      tick.remove();
+      tick.remove(); this.announcing = false;
       this.tweens.add({ targets: t, alpha: 0, duration: 500, onComplete: () => t.forEach((o) => o.destroy()) });
     } });
-    this.clearAnnounce = () => { tick.remove(); t.forEach((o) => { this.tweens.killTweensOf(o); o.destroy(); }); };
+    this.clearAnnounce = () => { tick.remove(); this.announcing = false; t.forEach((o) => { this.tweens.killTweensOf(o); o.destroy(); }); };
   }
 
   leaveTo(sceneKey, data) {
@@ -1543,7 +1544,7 @@ export class FieldScene extends Phaser.Scene {
     this.nearest = best;
     for (const it of this.interactables) {
       const talking = it.follow?.sayText?.active && !it.showWhileTalking;   // не закрывать подсказкой реплику NPC
-      it.label.setVisible(it === best && !this.dialogue.active && !talking);
+      it.label.setVisible(it === best && !this.dialogue.active && !talking && !this.announcing);
     }
   }
 
@@ -1694,7 +1695,9 @@ export class FieldScene extends Phaser.Scene {
     if (!c || c.down) return;
     const all = BARKS[c.cid];
     // в пути — общие реплики и реплики про место; недавние не повторяем
-    let lines = kind === 'idle' ? [...all.idle, ...(all[`idle${this.scene.key}`] || [])] : all?.[kind];
+    // после финала город живой, и ворчать про Регента уже незачем
+    const f = this.saveData.flags, place = all[`idle${this.scene.key}`] || [];
+    let lines = kind !== 'idle' ? all?.[kind] : f.finale ? (this.scene.key === 'City' ? all.idleFree : [...all.idleFree, ...place]) : [...all.idle, ...place];
     if (!lines) return;
     const said = barksSaid[c.cid] ||= [];
     const fresh = lines.filter((l) => !said.includes(l));

@@ -35,6 +35,9 @@ export function buildFxTextures(scene) {
   gridTexture(scene, 'joy_poster', ['pppppppppppp', 'pwwwwwwwwwwp', 'pwwyyyyyywwp', 'pwyykyykyywp', 'pwyykyykyywp', 'pwyyyyyyyywp', 'pwyryyyyrywp', 'pwyyrrrryywp', 'pwwyyyyyywwp', 'pwwwwwwwwwwp', 'pwkkwkkkwkwp', 'pwkkkwkkkkwp', 'pwwwwwwwwwwp', 'pppppppppppp'].join('\n'),
     { p: '#8a6a30', w: '#e8dcc0', y: '#e8b840', k: '#2a1c18', r: '#a01828' });
 
+  gridTexture(scene, 'crown', ['..y....y....y..', '..y...yyy...y..', '.yyy..yry..yyy.', '.yyyyyyyyyyyyy.', '.ybyyyyryyyyby.', '.yyyyyyyyyyyyy.', '.ooooooooooooo.'].join('\n'),
+    { y: '#f0c040', o: '#8a5a18', r: '#d03040', b: '#4080d0' });
+
   // Костровище: камни по кругу и брёвна
   const fire = scene.textures.createCanvas('campfire', 28, 14);
   let ctx = fire.getContext();

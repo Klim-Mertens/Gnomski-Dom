@@ -3,7 +3,7 @@ import { txt } from '../systems/ui.js';
 import { audio } from '../systems/audio.js';
 import { save } from '../systems/save.js';
 
-const FIELDS = ['Forest', 'City', 'Fortress', 'Source', 'Joy', 'JoyHouse'];
+const FIELDS = ['Forest', 'City', 'Fortress', 'Source', 'Joy'];
 const GAMES = ['Bottles', 'Snow', 'Cellar', 'Cooking'];
 const CONTROLS = [
   ['WASD', 'ходить, Shift — бег'], ['Пробел', 'перекат, дальше в диалоге'], ['ЛКМ / J', 'удар, держать — сильный'],

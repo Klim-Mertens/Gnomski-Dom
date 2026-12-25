@@ -1,7 +1,7 @@
 import { audio } from '../systems/audio.js';
 import Phaser from 'phaser';
 import {
-  MERCHANT_SHOUTS, MERCHANT_TALK, BAZAAR_WALK, MARISHKA, CRAZY, GUARD, WELL_LINES, MASTER, CELLAR,
+  MERCHANT_SHOUTS, MERCHANT_TALK, BAZAAR_WALK, MARISHKA, CRAZY, GUARD, GUARD_LATER, GUARD_FREE, CITY_EVENTS, WELL_LINES, MASTER, CELLAR,
 } from '../data/texts.js';
 import { save } from '../systems/save.js';
 import { FieldScene } from './Field.js';
@@ -28,7 +28,7 @@ export class CityScene extends FieldScene {
       { id: 'toForest', x: 10, y: L.cross[0], label: '← Лес Хмарь', color: '#a8e0a0' },
       { id: 'plaza', x: L.plaza[0], y: L.plaza[1], label: 'Базар (площадь)', color: '#ffe0a0', dy: -12 },
       { id: 'well', x: wx, y: wy, label: 'Колодец (отдых)', color: '#9ad0ff' },
-      { id: 'toFortress', x: c.x, y: c.y, label: 'Замок Регента', color: '#d0a0ff' },
+      { id: 'toFortress', x: c.x, y: c.y, label: this.saveData.flags.finale ? 'Замок' : 'Замок Регента', color: '#d0a0ff' },
     ];
     if (this.crazy) m.push({ id: 'crazy', x: this.crazy.x, y: this.crazy.y, label: 'Мужик', color: '#e0b040' });
     if (this.marishka) m.push({ id: 'marishka', x: this.marishka.x, y: this.marishka.y, label: 'Маришка', color: '#d870a0' });
@@ -92,6 +92,8 @@ export class CityScene extends FieldScene {
   }
 
   onEnter() {
+    const f = this.saveData.flags;
+    if (f.sourceDone && !f.finale) return this.leaveTo('Joy', { entry: 'start' });   // сохранение из старой версии: конец истории ещё впереди
     if (this.entry === 'joy') return this.playScript([['hero', 'Кто-то ревёт, кто-то дерётся, кто-то орёт на торговца. Наконец-то нормальный город.']]);
     if (this.entry === 'forest' && !this.saveData.flags.cityIntro) {
       this.saveData.flags.cityIntro = true;
@@ -194,7 +196,7 @@ export class CityScene extends FieldScene {
       m.setDepth(sp.y);
       this.merchants.push(m);
       const it = this.addInteractable(sp.x, sp.y + 20, 44, '[E] поговорить', '#e8dccc',
-        () => this.dialogue.show('Торговец', MERCHANT_TALK[sp.i % MERCHANT_TALK.length]), -70);
+        () => { const T = this.saveData.flags.finale ? CITY_EVENTS.free.merchant : MERCHANT_TALK; this.dialogue.show('Торговец', T[sp.i % T.length]); }, -70);
       it.follow = null;
     });
     // Маришка бродит у западного края площади
@@ -212,7 +214,7 @@ export class CityScene extends FieldScene {
     const c = L.castle;
     this.addNpc('guard', c.x - 44, c.y + 26);
     this.addNpc('guard', c.x + 44, c.y + 26, { flip: true });
-    this.addInteractable(c.x - 44, c.y + 26, 44, '[E] стражник', '#9ab0d8', () => this.dialogue.show(GUARD.name, GUARD.talk), -76);
+    this.addInteractable(c.x - 44, c.y + 26, 44, '[E] стражник', '#9ab0d8', () => { const f = this.saveData.flags; this.dialogue.show(GUARD.name, f.finale ? GUARD_FREE : f.hknightDone ? GUARD_LATER : GUARD.talk); }, -76);
     this.spawnStreetLife();
     // Мастер Гурьян — после возвращения из цитадели
     if (this.saveData.flags.truffleShown) {
@@ -301,7 +303,7 @@ export class CityScene extends FieldScene {
     // Торговцы зазывают, когда герой рядом с базаром
     if (d < 320 && time > this.nextShout && !this.dialogue.active) {
       this.nextShout = time + Phaser.Math.Between(2500, 5000);
-      this.ambientSay(Phaser.Utils.Array.GetRandom(this.merchants), Phaser.Utils.Array.GetRandom(MERCHANT_SHOUTS), '#ffe0a0', 2400, -70);
+      this.ambientSay(Phaser.Utils.Array.GetRandom(this.merchants), Phaser.Utils.Array.GetRandom(this.saveData.flags.finale ? CITY_EVENTS.free.shouts : MERCHANT_SHOUTS), '#ffe0a0', 2400, -70);
     }
     // Маришка матерится на проходящих — но только после своего выхода, чтобы не влезть раньше мужика
     const dm = Phaser.Math.Distance.Between(p.x, p.y, this.marishka.x, this.marishka.y);

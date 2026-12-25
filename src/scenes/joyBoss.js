@@ -3,7 +3,6 @@ import { FieldScene } from './Field.js';
 import { save } from '../systems/save.js';
 import { txt } from '../systems/ui.js';
 import { JOY } from '../data/joyTexts.js';
-import { drawCone } from '../systems/sight.js';
 import { headAt } from '../systems/smile.js';
 
 // Инквизитор Счастья. Ровная площадь в кольце огня.
@@ -13,28 +12,34 @@ const LAUGH_EVERY = [10500, 9500, 8500];              // пауза между �
 const RING_MS = 1500, RING_R = 440, GAP_MS = 850;     // кольцо: сколько летит, докуда, пауза между кольцами
 const GOLD = 0xffd050, BLUE = 0x60a0ff;
 const FAN = { len: 150, half: 0.5 };
+
+// Сектор на земле, куда сейчас ударит огонь
+function drawCone(g, w, color, alpha) {
+  const n = 12, pts = [{ x: w.x, y: w.y }];
+  for (let i = 0; i <= n; i++) { const a = w.ang - w.half + (2 * w.half * i) / n; pts.push({ x: w.x + Math.cos(a) * w.len, y: w.y + Math.sin(a) * w.len }); }
+  g.fillStyle(color, alpha).fillPoints(pts, true).lineStyle(1, color, Math.min(1, alpha * 2)).strokePoints(pts, true);
+}
 const pick = (a) => Phaser.Utils.Array.GetRandom(a);
 
 export const JoyBossMixin = {
-  initBoss() { this.rotPools = []; this.rings = []; this.nextLaugh = 0; this.arena = null; this.inqStage = null; },
+  initBoss() { this.rotPools = []; this.rings = []; this.nextLaugh = 0; this.nextCheer = Infinity; this.arena = null; },
 
-  // retry — сцена открыта заново на этом месте: без речи про «что вы наделали» не обойтись, но покороче
+  // retry — сцена открыта заново на этом месте: речь покороче
   startInquisitor(retry) {
-    this.act = 'boss'; this.busy = true;
+    this.busy = true;
     this.player.setVelocity(0);
     const cam = this.cameras.main;
     cam.stopFollow(); cam.pan(C.x, C.y - 10, 900, 'Sine.easeInOut');
-    this.time.delayedCall(retry ? 300 : 1000, () => {
+    const e = this.spawnInq(C.y - 12);
+    this.time.delayedCall(1000, () => this.playScript(retry ? JOY.retry : JOY.intro, () => {
       this.clearSquare();
-      this.time.delayedCall(700, () => {
-        const e = this.spawnInq();
-        this.playScript(retry ? JOY.inqIn.slice(2) : JOY.inqIn, () => this.beginFight(e, JOY.inqTitle));
-      });
-    });
+      [this.marishka, this.crazy].forEach((s, i) => this.time.delayedCall(500 + i * 1500, () => this.say(s, JOY.freed[i], i ? '#ffd040' : '#ff90c0', 2600)));
+      this.time.delayedCall(4200, () => this.beginFight(e, JOY.title));
+    }));
   },
 
-  spawnInq() {
-    const e = this.boss = this.spawnEnemy('inq', C.x, C.y - 70);
+  spawnInq(y = C.y - 70) {
+    const e = this.boss = this.spawnEnemy('inq', C.x, y);
     e.state = 'intro'; e.rooted = true; e.setVelocity(0);
     e.fire = this.add.particles(0, 0, 'px', { speedY: { min: -46, max: -16 }, speedX: { min: -8, max: 8 }, x: { min: -14, max: 14 }, y: { min: -40, max: 0 }, lifespan: 600, scale: { start: 2, end: 0 }, tint: [0xffe080, 0xff9030, 0xff5020], blendMode: 'ADD', frequency: 50 });
     this.sfx('s_fire', { volume: 0.5 }); this.sfx('s_laugh', { volume: 1 });
@@ -44,12 +49,13 @@ export const JoyBossMixin = {
   beginFight(e, title) {
     this.busy = false;
     this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
-    this.st.hp = this.d.maxHp; this.reviveAll();   // бунт выматывает: к боссу выходим целыми
+    this.st.hp = this.d.maxHp; this.reviveAll();   // к боссу выходим целыми
     this.showBossBar(e); this.setBar(0);
     this.announce(...title);
     e.rooted = false; e.state = 'chase'; e.target = this.player;
     this.smile.v = 100;
     this.nextLaugh = this.time.now + 6000;
+    this.nextCheer = this.time.now + 10000;
   },
 
   setBar(ph) { this.bossBar?.[2].setText(`${this.boss.T.name} · ${JOY.bar[ph]}`); },
@@ -66,20 +72,23 @@ export const JoyBossMixin = {
       this.burst(s.x, s.y - 14, 14);
       return false;
     });
-    this.bars.forEach((b) => { if (b.block) this.obstacles.remove(b.block, true, true); b.imgs.forEach((i) => i.destroy()); }); this.bars = [];
     // народ отбегает за край площади и смотрит оттуда
-    const crowd = [...this.folk, this.marishka, this.crazy];
-    crowd.forEach((s, i) => {
-      const a = Math.PI * (0.12 + 0.76 * (i / (crowd.length - 1)));
-      s.setPosition(C.x + Math.cos(a) * (RX + 34), C.y + Math.sin(a) * (RY + 30)).setVelocity(0).setFlipX(s.x > C.x);
-      Object.assign(s.npc, { follow: false, wander: 0, target: null, home: { x: s.x, y: s.y } }); this.loco(s, false);
+    const send = (s, x, y) => {
+      s.setPosition(x, y).setVelocity(0).setFlipX(s.x > C.x);
+      Object.assign(s.npc, { follow: false, wander: 0, target: null, home: { x, y } }); this.loco(s, false);
+    };
+    this.folk.forEach((s, i) => {
+      const a = Math.PI * (0.26 + 0.48 * (i / (this.folk.length - 1)));
+      send(s, C.x + Math.cos(a) * (RX + 34), C.y + Math.sin(a) * (RY + 30));
     });
+    // Маришка и мужик — ближе всех, чтобы их было видно и слышно
+    send(this.marishka, C.x - 214, C.y + 92); send(this.crazy, C.x + 214, C.y + 92);
     // вся площадь почти целиком влезает в кадр: босс не прячется за краем экрана
     this.cameras.main.setBounds(C.x - 285, C.y - 215, 570, 380);
     this.arena = this.add.particles(C.x, C.y, 'px', { speedY: { min: -40, max: -14 }, lifespan: 700, scale: { start: 2.4, end: 0 }, tint: [0xffe080, 0xff9030, 0xff5020], blendMode: 'ADD', quantity: 3, frequency: 16,
       emitZone: { type: 'random', source: { getRandomPoint: (pt) => { const a = Math.random() * Math.PI * 2; pt.x = Math.cos(a) * (RX + 10); pt.y = Math.sin(a) * (RY + 8); return pt; } } } }).setDepth(4000);
     this.add.ellipse(C.x, C.y, RX * 2 + 24, RY * 2 + 18, 0xff8030, 0.07).setStrokeStyle(2, 0xff9040, 0.35).setDepth(-5);
-    if (this.player.x) this.keepInside(this.player);
+    this.keepInside(this.player);
   },
 
   burst(x, y, n, tint = [0xffd070, 0xff7a2a, 0xffffff]) {
@@ -97,7 +106,7 @@ export const JoyBossMixin = {
     this.boss?.fire?.destroy();
     this.nextLaugh = 0; this.busy = true;
     const e = this.spawnInq();
-    this.time.delayedCall(900, () => this.beginFight(e, JOY.inqRetry));
+    this.time.delayedCall(900, () => this.beginFight(e, JOY.again));
   },
 
   // ---------- СВОЙСТВА ----------
@@ -120,12 +129,20 @@ export const JoyBossMixin = {
     if (e.type !== 'inq' || e.phase === was) return;
     this.setBar(e.phase - 1);
     this.throwRemedy();
+    this.dropMasks(e.phase === 2 ? 0.5 : 1);
     this.announce(...(e.phase === 2 ? JOY.phase2 : JOY.phase3));
     this.sfx('s_laugh', { volume: 1, rate: e.phase === 2 ? 1.1 : 0.8 });
     this.burst(headAt(e).x, headAt(e).y, 24, [0xfff8e8, 0xffffff, 0xd0c8c0]);
     if (e.phase === 3) { e.baseTint = 0xffc8a8; e.setTint(e.baseTint); }
     e.fire.frequency = e.phase === 2 ? 30 : 14;
     this.nextLaugh = Math.min(this.nextLaugh, this.time.now + 5500);   // успеть прочитать, что изменилось
+  },
+
+  // Народ срывает маски: сначала половина, потом все
+  dropMasks(part) {
+    const n = Math.ceil(this.folk.length * part);
+    this.folk.slice(0, n).forEach((s, i) => this.time.delayedCall(i * 160, () => this.masks.drop(s)));
+    this.time.delayedCall(3500, () => this.boss?.active && this.ambientSay(pick(this.folk.slice(0, n)), pick(JOY.crowd), '#a0e0ff'));
   },
 
   // Между фазами Маришка кидает герою склянку: немного здоровья
@@ -143,7 +160,7 @@ export const JoyBossMixin = {
   },
 
   // ---------- КАДР ----------
-  updateBoss(time, dt) {
+  updateBoss(time) {
     const e = this.boss;
     if (this.arena?.emitting) { [this.player, ...this.companions, ...this.enemies.getChildren()].forEach((s) => this.keepInside(s)); }
     if (!e?.active) return;
@@ -153,7 +170,7 @@ export const JoyBossMixin = {
     this.updateRings(time);
     this.updatePoolsJoy(time);
     if (time > this.nextLaugh && this.nextLaugh && (e.state === 'chase' || e.state === 'recover' || e.state === 'idle')) this.startLaugh(e, time);
-    if (time > (this.nextCheer || 0)) { this.nextCheer = time + 12000; this.ambientSay(this.crazy, pick(JOY.cheer), '#ffd040'); }
+    if (time > this.nextCheer) { this.nextCheer = time + 12000; this.ambientSay(this.crazy, pick(JOY.cheer), '#ffd040'); }
   },
 
   // ---------- КОЛЬЦА СМЕХА ----------
@@ -170,7 +187,7 @@ export const JoyBossMixin = {
       const gold = kind === 'gold', col = gold ? GOLD : BLUE;
       // подсказка: цвет и слово, потом само кольцо
       const h = headAt(e);
-      this.shout(gold ? JOY.laugh : JOY.cry2, gold ? '#ffd050' : '#80b8ff', i, kinds.length);
+      this.shout(gold ? JOY.laugh : JOY.cry, gold ? '#ffd050' : '#80b8ff', i, kinds.length);
       this.floatText(e.x, h.y - 34, gold ? 'ХА-ХА-ХА!' : 'у-у-у...', gold ? '#ffd050' : '#80b8ff', 12);
       const aura = this.add.ellipse(e.x, e.y, 150, 90).setStrokeStyle(3, col, 0.9).setDepth(-3);
       this.tweens.add({ targets: aura, scaleX: 0.15, scaleY: 0.15, duration: warn, onComplete: () => aura.destroy() });
@@ -325,7 +342,7 @@ export const JoyBossMixin = {
     this.clearAnnounce?.();
     this.time.delayedCall(1800, () => this.playScript(JOY.dead, () => {
       this.saveData.flags.inqDone = true; save(this.saveData);
-      this.philosophyCard(JOY.phrase, () => this.playScript(JOY.after, () => this.leaveTo('Ending', { part: 'joy' })));
+      this.philosophyCard(JOY.phrase, () => this.startFinale());
     }, true));
   },
 };

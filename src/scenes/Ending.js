@@ -8,7 +8,7 @@ import { buildLandscape } from './Intro.js';
 
 const plural = (n, one, few, many) => (n % 10 === 1 && n % 100 !== 11 ? one : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? few : many);
 
-// Карточка итогов после Истока (part пустой) и после Инквизитора (part: 'joy'): время, смерти, убийства, любимый герой и звание за прохождение
+// Карточка итогов после Истока (part пустой) и в самом конце, после эпилога (part: 'joy'): время, смерти, убийства, любимый герой и звание за прохождение
 export class EndingScene extends Phaser.Scene {
   constructor() { super('Ending'); }
 

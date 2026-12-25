@@ -160,7 +160,7 @@ export class FortressScene extends FieldScene {
     if (this.bossFight) return;
     this.sfx('s_door');
     this.cameras.main.shake(120, 0.004);
-    if (f.hknightDone) return this.dialogue.show(FORTRESS_DOOR.name, FORTRESS_DOOR.gone);
+    if (f.hknightDone) return this.dialogue.show(FORTRESS_DOOR.name, f.finale ? FORTRESS_DOOR.free : FORTRESS_DOOR.gone);
     if (!f.rotaDone) return this.dialogue.show(FORTRESS_DOOR.name, FORTRESS_DOOR.locked);
     if (!f.doorKnocked) { f.doorKnocked = true; save(this.saveData); }
     this.dialogue.show(FORTRESS_DOOR.name, FORTRESS_DOOR.after, () => this.startKnight());

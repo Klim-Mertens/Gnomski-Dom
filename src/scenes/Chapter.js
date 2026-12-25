@@ -5,8 +5,8 @@ import { CHAPTERS } from '../data/texts.js';
 import { buildLandscape } from './Intro.js';
 
 // Катсцена между главами: пейзаж с параллаксом, название главы и пара строк истории.
-const MUSIC = { city: 'm_city', fortress: 'm_fortress', hut: 'm_forest', cellar: 'm_city', snow: 'm_snow', source: 'm_source', joy: 'm_joy' };
-const LAND = { hut: 'snow', cellar: 'city', snow: 'snow', source: 'snow', joy: 'city' };
+const MUSIC = { city: 'm_city', fortress: 'm_fortress', hut: 'm_forest', cellar: 'm_city', snow: 'm_snow', source: 'm_source', joy: 'm_joy', epilogue: 'm_dawn' };
+const LAND = { hut: 'snow', cellar: 'city', snow: 'snow', source: 'snow', joy: 'city', epilogue: 'city' };
 
 export class ChapterScene extends Phaser.Scene {
   constructor() { super('Chapter'); }
@@ -53,8 +53,8 @@ export class ChapterScene extends Phaser.Scene {
   finish() {
     if (this.done) return;
     this.done = true;
-    const { next, save, entry } = this.data_;
+    const { next, chapter, ...rest } = this.data_;
     this.cameras.main.fadeOut(1200, 0, 0, 0);
-    this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start(next, { save, entry }));
+    this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start(next, rest));
   }
 }

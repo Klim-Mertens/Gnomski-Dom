@@ -44,8 +44,8 @@ export class ForestScene extends FieldScene {
       { id: 'hermit', x: HERMIT_POS.x, y: HERMIT_POS.y, label: 'Отшельник', color: '#6ff0e0' },
       { id: 'toCity', x: EAST_EXIT.x + 10, y: EAST_EXIT.y, label: '→ Остенград', color: '#e0b040', dy: 10 },
       ...(this.saveData.flags.cellarDone ? [{ id: 'toSnow', x: NORTH_TRAIL.x, y: NORTH_TRAIL.y, label: this.saveData.flags.snowDone ? '↑ Исток Гнили' : '↑ Белое поле', color: '#bfe0ff', dy: -12 }] : []),
-      ...((() => { const n = this.saveData.flags.matsDone ? null : this.nearestNode?.(); return n ? [{ id: 'pickups', x: n.x, y: n.y, label: 'Добыча', color: '#ffe08a' }] : []; })()),
-      ...(this.saveData.flags.hknightDone ? [{ id: 'hut', x: HUT.x, y: HUT.y - 20, label: 'Хижина', color: '#e0c890' }] : []),
+      ...((() => { const n = this.saveData.flags.matsDone || !this.saveData.flags.hutPlan ? null : this.nearestNode?.(); return n ? [{ id: 'pickups', x: n.x, y: n.y, label: 'Добыча', color: '#ffe08a' }] : []; })()),
+      ...(this.saveData.flags.hutPlan ? [{ id: 'hut', x: HUT.x, y: HUT.y - 20, label: 'Хижина', color: '#e0c890' }] : []),
       ...(this.saveData.flags.cooked && !this.saveData.flags.hutCrushed
         ? [{ id: 'chop', x: CHOP_TREES[Math.min(2, this.saveData.flags.chop || 0)].x, y: CHOP_TREES[Math.min(2, this.saveData.flags.chop || 0)].y - 20, label: 'Рубить', color: '#c8a070' }] : []),
     ];
@@ -54,9 +54,10 @@ export class ForestScene extends FieldScene {
   respawnPoint() { return { x: CAMPFIRE.x + 36, y: CAMPFIRE.y + 30 }; }
 
   onEnter() {
-    if (this.entry === 'retreat') return this.playScript(RETREAT_TALK);
-    if (this.entry === 'snow') return this.playScript([['hero', this.saveData.flags.sourceDone ? 'Хмарь. Даже туман сегодня какой-то не такой зелёный.' : 'Обратно в Хмарь. Никогда не думал, что буду рад этому лесу.']]);
     const f = this.saveData.flags;
+    // глава IV: сначала разговор о ночлеге, и только после него в лесу появляются материалы и поляна для хижины
+    if (f.hknightDone && !f.hutPlan) return this.playScript(RETREAT_TALK, () => this.startHut());
+    if (this.entry === 'snow') return this.playScript([['hero', this.saveData.flags.sourceDone ? 'Хмарь. Даже туман сегодня какой-то не такой зелёный.' : 'Обратно в Хмарь. Никогда не думал, что буду рад этому лесу.']]);
     if (this.entry !== 'start' || f.forestIntro || f.bottlesDone) return;   // вступление — один раз, а не при каждом «продолжить»
     f.forestIntro = true; save(this.saveData);
     this.dialogue.show(HEROES.valder.name, POKOY_TALK.valder,
@@ -195,7 +196,7 @@ export class ForestScene extends FieldScene {
     // глава V начинается, когда после Рыцаря-Пустого впервые возвращаешься в город
     if (f.truffleShown && !f.ch5Seen) { f.ch5Seen = true; return this.leaveTo('Chapter', { chapter: 'cellar', next: 'City', entry: 'forest' }); }
     // глава VIII: «Покоя» больше нет, а в городе новый хозяин
-    if (f.sourceDone && !f.inqDone) {
+    if (f.sourceDone && !f.finale) {
       if (f.ch8Seen) return this.leaveTo('Joy', { entry: 'forest' });
       f.ch8Seen = true;
       return this.leaveTo('Chapter', { chapter: 'joy', next: 'Joy', entry: 'forest' });
@@ -207,7 +208,7 @@ export class ForestScene extends FieldScene {
     const f = this.saveData.flags;
     this.registry.set('stinkUntil', 0);
     if (!f.snowSeen) { f.snowSeen = true; return this.leaveTo('Chapter', { chapter: 'snow', next: 'Snow', entry: 'forest' }); }
-    // глава VII: поле уже пройдено, к Истоку ведёт санный след в обход
+    // поле уже пройдено: к Истоку ведёт санный след в обход
     if (f.snowDone) {
       if (!f.ch7Seen) { f.ch7Seen = true; return this.leaveTo('Chapter', { chapter: 'source', next: 'Source', entry: 'forest' }); }
       return this.leaveTo('Source', { entry: 'forest' });
@@ -279,7 +280,8 @@ export class ForestScene extends FieldScene {
     this.hermitLamp.x = HERMIT_POS.x + (this.hermit.flipX ? -15 : 15);
     if (this.saveData.flags.truffleTaken && !this.saveData.flags.truffleShown) return this.hermitTruffle();
     if (this.saveData.flags.bottlesDone) {
-      return this.dialogue.show(HERMIT.name, HERMIT.again);
+      const f = this.saveData.flags;
+      return this.dialogue.show(HERMIT.name, f.finale ? HERMIT.free : f.sourceDone ? HERMIT.healed : f.truffleShown ? HERMIT.north : HERMIT.again);
     }
     this.dialogue.show(HERMIT.name, HERMIT.intro, () => {
       this.player.setVelocity(0);

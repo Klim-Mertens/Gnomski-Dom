@@ -1,44 +1,28 @@
 import Phaser from 'phaser';
 import { CityScene } from './City.js';
-import { save } from '../systems/save.js';
 import { Smile, Masks } from '../systems/smile.js';
-import { drawCone, sees, turn } from '../systems/sight.js';
-import { JOY, OVERSEER } from '../data/joyTexts.js';
-import { JoyRevoltMixin } from './joyRevolt.js';
 import { JoyBossMixin } from './joyBoss.js';
+import { JoyFinaleMixin } from './joyFinale.js';
 
-// Глава VIII: Остенград, где запрещено грустить. Тот же город, но с масками, гирляндами и надзирателями.
-//  smile  — дойти до площади: попал в поле зрения — улыбайся (держи E), щёки устают;
-//  revolt — бунт на базаре, три баррикады (joyRevolt.js);
-//  boss   — Инквизитор Счастья на ровной площади (joyBoss.js).
-const SIGHT = { len: 128, half: 0.44 };
-const SPOT_S = 0.6;                       // сколько секунд без улыбки в поле зрения до тревоги
-const GATE_X = 430;                       // шлагбаум с проверкой улыбок
-const LOOKS = [1300, 2000, 2700, 3200];   // сколько мс длится каждая проверка
+// Глава VIII: площадь Остенграда в день, когда запретили грустить.
+// Речь Инквизитора с помоста → бой (joyBoss.js) → король выходит из замка (joyFinale.js).
 export const CENTER = { x: 800, y: 600 };
-const pick = (a) => Phaser.Utils.Array.GetRandom(a);
 
 export class JoyScene extends CityScene {
   constructor() { super('Joy'); }
 
   init(data) {
     super.init(data);
-    const f = this.saveData.flags;
-    this.act = !f.smileDone ? 'smile' : !f.revoltDone ? 'revolt' : 'boss';
-    this.guards = []; this.criers = []; this.folk = []; this.alarm = false; this.fails = 0; this.graceUntil = 0;
-    this.check = null; this.checkDone = false; this.scened = false;
-    this.initRevolt(); this.initBoss();
+    this.folk = []; this.inq = null; this.finaleOn = false;
+    this.initBoss();
   }
 
-  spawnPoint() { return this.act === 'smile' ? { x: 70, y: this.L.cross[0] } : { x: 800, y: 690 }; }
-  respawnPoint() { return this.act === 'smile' ? { x: this.checkDone ? GATE_X + 40 : 70, y: 820 } : { x: 800, y: 690 }; }
-  calmMusic() { return this.act === 'smile' ? 'm_joy' : this.act === 'boss' ? null : 'm_city'; }
+  spawnPoint() { return { x: 800, y: 690 }; }
+  respawnPoint() { return { x: 800, y: 690 }; }
+  calmMusic() { return this.finaleOn ? 'm_dawn' : this.boss ? null : 'm_joy'; }
 
   mapMarkers() {
     const m = [{ id: 'stage', x: CENTER.x, y: CENTER.y + 60, label: 'Площадь', color: '#ffe0a0' }];
-    if (this.act === 'smile') m.push({ id: 'toForest', x: 10, y: this.L.cross[0], label: '← Лес Хмарь', color: '#a8e0a0' });
-    const b = this.raidTarget();
-    if (b) m.push({ id: 'raid', x: b.x, y: b.y, label: 'Баррикада', color: '#ff9a6a' });
     if (this.boss?.active) m.push({ id: 'inq', x: this.boss.x, y: this.boss.y, label: 'Инквизитор', color: '#ffd060' });
     return m;
   }
@@ -49,14 +33,8 @@ export class JoyScene extends CityScene {
     // обычных городских выходов и колодца сейчас нет
     this.interactables.forEach((i) => i.label.destroy());
     this.interactables = []; this.exits = [];
-    if (this.act === 'smile') {
-      this.addExit(0, this.L.cross[0] - 50, 14, 100, () => this.leaveTo('Forest', { entry: 'city' }));
-      this.addInteractable(40, this.L.cross[0], 60, '← Лес Хмарь', '#a8e0a0', () => {}, -50);
-    }
     this.dressUp();
     this.buildTribune();
-    if (this.act === 'smile') this.buildFences();
-    this.decalsUp = this.add.graphics().setDepth(-6);   // поля зрения — на земле, под людьми
   }
 
   // Гирлянды между фонарями и листовки на домах
@@ -95,104 +73,47 @@ export class JoyScene extends CityScene {
     this.solids.push({ x, y, block: this.addBlock(x, y - 8, 132, 34), objs: [g] });
   }
 
-  // Праздничное ограждение: с улицы не свернуть, пока не дошёл до площади
-  buildFences() {
-    const g = this.add.graphics().setDepth(5);
-    const rope = (x1, y1, x2, y2) => {
-      const n = Math.max(1, Math.round(Phaser.Math.Distance.Between(x1, y1, x2, y2) / 34));
-      for (let i = 0; i <= n; i++) {
-        const x = Phaser.Math.Linear(x1, x2, i / n), y = Phaser.Math.Linear(y1, y2, i / n);
-        g.fillStyle(0x2a1c14).fillRect(x - 2, y - 17, 4, 18).fillStyle(0xe8b840).fillRect(x - 2, y - 18, 4, 3);
-        if (i < n) { const x3 = Phaser.Math.Linear(x1, x2, (i + 1) / n), y3 = Phaser.Math.Linear(y1, y2, (i + 1) / n); g.lineStyle(2, i % 2 ? 0xd04050 : 0xf0d8a0, 1).lineBetween(x, y - 13, (x + x3) / 2, (y + y3) / 2 - 9).lineBetween((x + x3) / 2, (y + y3) / 2 - 9, x3, y3 - 13); }
-      }
-      this.addBlock((x1 + x2) / 2, (y1 + y2) / 2, Math.max(8, Math.abs(x2 - x1)), Math.max(8, Math.abs(y2 - y1)));
-    };
-    rope(0, 762, 742, 762); rope(0, 884, 940, 884); rope(940, 762, 940, 884); rope(858, 762, 940, 762);
-    // шлагбаум
-    this.barrier = this.add.graphics().setDepth(880);
-    for (let i = 0; i < 9; i++) this.barrier.fillStyle(i % 2 ? 0xd04050 : 0xf0e0c0).fillRect(-3, i * 12, 6, 12);
-    this.barrier.setPosition(GATE_X, 768);
-    this.barrierBlock = this.addBlock(GATE_X, 820, 8, 120);
-  }
-
   buildAtmosphere() {
     super.buildAtmosphere();
     this.smile = new Smile(this);
   }
 
   // ---------- ЖИТЕЛИ ----------
+  // Толпа в масках вокруг помоста, на помосте — Инквизитор и двое, кого он собрался «лечить»
   spawnEnemies() {
     this.masks = new Masks(this);
-    if (this.act === 'smile') return this.spawnSmileAct();
-    this.spawnRevoltFolk();
-    if (this.act === 'revolt') this.buildBarricades();
+    const keys = ['merchant', 'crazy', 'guard', 'hermit', 'marishka'], tints = [0xc8d8e8, 0xe8d0c0, 0xd0e8c8, 0xe0c8e0, 0xf0e8c8];
+    for (let i = 0; i < 10; i++) {
+      const a = 0.3 + (i / 9) * (Math.PI - 0.6), x = CENTER.x + Math.cos(a) * 150, y = CENTER.y + 20 + Math.sin(a) * 62;
+      if (Math.abs(x - CENTER.x) > 44) this.masks.add(this.citizen(keys[(i * 3) % 5], x, y, tints[i % 5], x > CENTER.x));
+    }
+    this.marishka = this.addNpc('marishka', CENTER.x - 46, CENTER.y - 10);
+    this.crazy = this.addNpc('crazy', CENTER.x + 46, CENTER.y - 10, { flip: true });
+    [this.marishka, this.crazy].forEach((s) => { s.body.checkCollision.none = true; });
   }
 
-  citizen(key, x, y, tint, opts = {}) {
-    const s = this.addNpc(key, x, y, opts);
-    if (tint) s.setTint(tint);
+  citizen(key, x, y, tint, flip) {
+    const s = this.addNpc(key, x, y, { flip }).setTint(tint);
     s.body.checkCollision.none = true;
     this.folk.push(s);
     return s;
   }
 
-  spawnSmileAct() {
-    const keys = ['merchant', 'crazy', 'guard', 'hermit', 'marishka'], tints = [0xc8d8e8, 0xe8d0c0, 0xd0e8c8, 0xe0c8e0, 0xf0e8c8];
-    // прохожие в масках
-    [[210, 786], [300, 866], [392, 780], [540, 782], [590, 864], [690, 866], [905, 800], [890, 850]].forEach(([x, y], i) =>
-      this.masks.add(this.citizen(keys[i % 5], x, y, tints[(i * 2) % 5], { wander: i % 3 ? 0 : 24, flip: i % 2 === 0 })));
-    this.merchantSpots.forEach((sp) => this.masks.add(this.citizen('merchant', sp.x, sp.y, 0xe8e0c8, { flip: sp.x > CENTER.x })));
-    // толпа у помоста
-    for (let i = 0; i < 9; i++) {
-      const a = 0.5 + (i / 8) * (Math.PI - 1), x = CENTER.x + Math.cos(a) * 118, y = CENTER.y + 22 + Math.sin(a) * 46;
-      if (Math.abs(x - CENTER.x) > 26) this.masks.add(this.citizen(keys[(i * 3) % 5], x, y, tints[i % 5], { flip: x > CENTER.x }));
-    }
-    // плачут — маски съехали
-    this.criers = [[478, 868], [648, 784]].map(([x, y], i) => {
-      const s = this.citizen(i ? 'marishka' : 'merchant', x, y, 0xa8b8d8);
-      this.add.particles(x, y - 46, 'px', { speedX: { min: -16, max: 16 }, speedY: { min: -14, max: 0 }, gravityY: 120, lifespan: 700, frequency: 130, scale: { start: 1.2, end: 0.6 }, tint: 0x90c8ff }).setDepth(y + 1);
-      return s;
-    });
-    // надзиратели: ходят туда-сюда и смотрят, куда идут
-    [[[190, 800], [360, 800]], [[360, 846], [170, 846]], [[470, 806], [650, 806]], [[720, 846], [530, 846]], [[800, 690], [800, 846]]].forEach((path) => this.addGuard(path));
-    this.checker = this.addGuard([[GATE_X - 26, 812]]); this.checker.ang = Math.PI; this.checker.s.setFlipX(true); this.checker.still = true;
-    // Инквизитор на помосте
-    this.inq = this.addNpc('inquisitor', CENTER.x, CENTER.y - 12, {});
-    this.inq.body.checkCollision.none = true;
-    this.prisoners = [this.addNpc('marishka', CENTER.x - 46, CENTER.y - 10), this.addNpc('crazy', CENTER.x + 46, CENTER.y - 10, { flip: true })];
-    this.prisoners.forEach((s) => { s.body.checkCollision.none = true; });
-  }
-
-  addGuard(path) {
-    const s = this.addNpc('guard', path[0][0], path[0][1], { follow: true }).setTint(0xffe0a0);
-    s.body.checkCollision.none = true;
-    this.masks.add(s);
-    const g = { s, path, i: path.length > 1 ? 1 : 0, wait: 0, ang: path.length > 1 ? Phaser.Math.Angle.Between(...path[0], ...path[1]) : 0, sus: 0, ...SIGHT, get x() { return s.x; }, get y() { return s.y - 4; } };
-    this.guards.push(g);
-    return g;
-  }
-
   onEnter() {
     const f = this.saveData.flags;
-    if (f.smileDone && !f.houseDone) return this.leaveTo('JoyHouse', { entry: 'joy' });   // закрыли вкладку между речью и Домом
-    if (this.act === 'revolt') return this.startRevolt();
-    if (this.act === 'boss') return this.startInquisitor(true);
-    this.playScript(this.entry === 'forest' && !this.registry.get('joySeen') ? JOY.arrive : JOY.again, () => this.announce(...JOY.rule));
-    this.registry.set('joySeen', true);
+    if (f.finale) return this.leaveTo('City', { entry: 'joy' });
+    if (f.inqDone) { this.busy = true; this.clearSquare(); this.dropMasks(1); return this.startFinale(); }   // вкладку закрыли между боем и финалом
+    this.startInquisitor(this.entry !== 'forest');
   }
 
   // ---------- КАДР ----------
   updateWorld(time, delta) {
-    const cam = this.cameras.main, dt = Math.min(delta, 100) / 1000;
+    const cam = this.cameras.main, dt = Math.min(delta, 100) / 1000, fight = !!this.boss?.active;
     this.mist.tilePositionX = cam.scrollX * 1.1 + time * 0.008; this.mist.tilePositionY = cam.scrollY * 1.1;
     this.crowd.setVolume(0);
     this.masks.update();
-    if (this.dead || this.leaving) { this.smile.update(time, dt, { active: false }); return; }
-    if (this.act === 'smile') return this.updateSmileAct(time, dt);
-    const boss = this.act === 'boss' && !!this.boss?.active;
-    this.smile.update(time, dt, { active: boss });
-    if (this.act === 'revolt') this.updateRevolt(time, dt);
-    else this.updateBoss(time, dt);
+    this.smile.update(time, dt, { active: fight && !this.dead && !this.leaving });
+    if (!this.dead && !this.leaving) this.updateBoss(time);
   }
 
   // Когда скалишься, быстро не походишь
@@ -201,152 +122,15 @@ export class JoyScene extends CityScene {
     if (this.smile?.on && !this.dodging && time > this.lungeUntil) this.player.body.velocity.scale(0.75);
   }
 
-  updateSmileAct(time, dt) {
-    const p = this.player, talk = this.dialogue.active, dist = (o) => Phaser.Math.Distance.Between(p.x, p.y, o.x, o.y);
-    const crier = this.criers.find((c) => dist(c) < 84);
-    this.smile.update(time, dt, { active: !this.alarm && !this.scened, drain: crier ? 1.9 : 1 });
-    this.decalsUp.clear();
-    if (talk || this.scened) { this.guards.forEach((g) => { g.s.setVelocity(0); this.loco(g.s, false); }); return; }
+  onKill(e) { if (e.type === 'inq') this.inqDead(e); }
 
-    if (time > (this.nextJoke || 0)) {
-      const near = this.folk.filter((s) => dist(s) < 110), s = pick(near);
-      if (s && this.ambientSay(s, this.criers.includes(s) ? pick(JOY.cry) : pick(JOY.citizens), this.criers.includes(s) ? '#a0c8ff' : '#ffe0a0')) this.nextJoke = time + 6500;
-    }
-    if (crier && !this.cryTold) { this.cryTold = true; this.floatText(crier.x, crier.y - 84, JOY.cryHint, '#a0c8ff', 9); }
+  onRespawn() { this.clearEnemies(); this.restartBoss(); }
 
-    this.updateGuards(time, dt);
-    if (!this.checkDone && !this.check && !this.alarm && p.x > GATE_X - 92) this.startCheck();
-    if (this.check) this.updateCheck(time, dt);
-    if (!this.alarm && p.y < 712 && Math.abs(p.x - CENTER.x) < 90) this.stageScene();
-  }
-
-  updateGuards(time, dt) {
-    const p = this.player;
-    for (const g of this.guards) {
-      const s = g.s;
-      if (this.alarm) { s.setVelocity(0); this.loco(s, false); g.sus = 0; continue; }
-      if (g.path.length > 1) {
-        const [tx, ty] = g.path[g.i], d = Phaser.Math.Distance.Between(s.x, s.y, tx, ty);
-        const want = Phaser.Math.Angle.Between(s.x, s.y, tx, ty);
-        if (d < 4) { if (!g.wait) g.wait = time + 900; s.setVelocity(0); if (time > g.wait) { g.wait = 0; g.i = (g.i + 1) % g.path.length; } }
-        else {
-          g.ang = turn(g.ang, want, 3.2 * dt);
-          if (Math.abs(Phaser.Math.Angle.Wrap(want - g.ang)) < 0.5) this.physics.moveTo(s, tx, ty, 36); else s.setVelocity(0);   // сначала повернулся, потом пошёл
-        }
-        s.setFlipX(Math.cos(g.ang) < 0);
-        this.loco(s, s.body.velocity.lengthSq() > 4);
-      }
-      const off = this.check ? g !== this.checker : g.still;   // во время проверки смотрит только проверяющий
-      if (off) { g.sus = 0; continue; }
-      const looking = g !== this.checker || this.check.phase === 'look';
-      const inView = looking && time > this.graceUntil && sees(g, p.x, p.y);
-      const bad = inView && !this.smile.on && !(g === this.checker && time < this.check.grace);
-      g.sus = Phaser.Math.Clamp(g.sus + (bad ? dt / SPOT_S : -dt * 0.5), 0, 1);
-      drawCone(this.decalsUp, g, bad ? 0xff4030 : inView ? 0x80e070 : 0xffd860, looking ? (bad ? 0.34 : 0.2) : 0.05);
-      if (g.sus > 0) {
-        this.decalsUp.fillStyle(0x0e0c12, 1).fillRect(s.x - 13, s.y + 5, 26, 5);
-        this.decalsUp.fillStyle(0xff4030, 1).fillRect(s.x - 12, s.y + 6, 24 * g.sus, 3);
-      }
-      if (g.sus >= 1) { this.raiseAlarm(g); return; }
-    }
-  }
-
-  // Поймали без улыбки: свисток и драка. С каждым разом стражи больше.
-  raiseAlarm(g) {
-    this.alarm = true; this.busy = false; this.check = null;
-    this.guards.forEach((k) => { k.sus = 0; });
-    this.sfx('s_alarm', { volume: 0.8 });
-    this.cameras.main.shake(200, 0.006);
-    this.say(g.s, pick(JOY.spotted), '#ff8070');
-    if (!this.fails) this.announce(...JOY.spottedHint);
-    const n = Math.min(4, 2 + this.fails++);
-    for (let i = 0; i < n; i++) {
-      const e = this.spawnEnemy(i === 3 ? 'archer' : 'soldier', Phaser.Math.Clamp(g.s.x + (i % 2 ? 46 : -46), 30, 920), 800 + (i % 3) * 28);
-      e.state = 'chase'; e.target = this.player; e.sight = 900; e.alarm = true;
-    }
-  }
-
-  exitLocked() { return this.alarm; }
-
-  onKill(e) {
-    if (e.raid) return this.onRaidKill(e);
-    if (e.type === 'inq') return this.inqDead(e);
-    if (!e.alarm || this.enemies.getChildren().some((k) => k !== e && k.alarm && k.active)) return;
-    this.endAlarm();
-    this.time.delayedCall(700, () => !this.dead && this.ambientSay(pick(this.companions), pick(JOY.calm)));
-  }
-
-  endAlarm() { this.alarm = false; this.graceUntil = this.time.now + 3000; this.smile.v = 100; }
-
-  // ---------- ПРОВЕРКА УЛЫБОК ----------
-  startCheck() {
-    this.check = { i: 0, phase: 'wait', until: this.time.now + 600, grace: 0 };
-    this.busy = true; this.smile.v = 100;
-    this.checker.ang = Phaser.Math.Angle.Between(this.checker.x, this.checker.y, this.player.x, this.player.y);
-    this.checker.len = 170;
-    this.dialogue.show(OVERSEER, [JOY.check.start]);
-  }
-
-  updateCheck(time) {
-    const c = this.check, g = this.checker, p = this.player;
-    if (time < c.until) return;
-    if (c.phase === 'warn') {   // короткое «!» — и он уже смотрит
-      c.phase = 'look'; c.until = time + LOOKS[c.i]; c.grace = time + 280;
-      g.ang = Phaser.Math.Angle.Between(g.x, g.y, p.x, p.y); g.s.setFlipX(true);
-      this.say(g.s, JOY.check.look[c.i], '#ff9070');
-      this.sfx('s_click', { volume: 0.8 });
-      return;
-    }
-    if (c.phase === 'look') c.i++;
-    if (c.i >= LOOKS.length) return this.passCheck();
-    if (c.phase === 'away') { c.phase = 'warn'; c.until = time + 420; this.floatText(g.x, g.s.y - 78, '!', '#ff6a5a', 16); return; }
-    c.phase = 'away'; c.until = time + Phaser.Math.Between(1000, 1800);
-    g.s.setFlipX(false);
-    this.say(g.s, JOY.check.away[c.i], '#ffe0a0');
-  }
-
-  passCheck() {
-    this.check = null; this.checkDone = true; this.busy = false; this.checker.sus = 0;
-    this.checker.s.setFlipX(true);
-    this.say(this.checker.s, JOY.check.ok, '#a8e0a0');
-    this.sfx('s_door', { volume: 0.7 });
-    this.obstacles.remove(this.barrierBlock, true, true);
-    this.tweens.add({ targets: this.barrier, scaleY: 0.12, duration: 700, ease: 'Quad.inOut' });
-  }
-
-  // ---------- РЕЧЬ ИНКВИЗИТОРА ----------
-  stageScene() {
-    this.scened = true; this.busy = true;
-    this.player.setVelocity(0);
-    this.enemies.clear(true, true);
-    const cam = this.cameras.main;
-    cam.stopFollow(); cam.pan(CENTER.x, CENTER.y + 10, 900, 'Sine.easeInOut');
-    this.time.delayedCall(1000, () => {
-      this.sfx('s_laugh', { volume: 0.7 });
-      this.playScript(JOY.stage, () => {
-        this.saveData.flags.smileDone = true; save(this.saveData);
-        // сладкий дым
-        this.add.particles(CENTER.x, CENTER.y + 60, 'px', { x: { min: -240, max: 240 }, y: { min: -100, max: 90 }, speedY: { min: -30, max: -8 }, lifespan: 1600, scale: { start: 5, end: 14 }, alpha: { start: 0.35, end: 0 }, tint: [0xffe0f0, 0xffd0a0], frequency: 12 }).setDepth(8000);
-        this.companions.forEach((c, i) => this.time.delayedCall(300 + i * 400, () => this.oneShot(c, 'dead', { lock: 1e12 })));
-        this.time.delayedCall(1200, () => { this.oneShot(this.player, 'dead', { lock: 1e12 }); this.sfx('s_laugh', { volume: 0.9, rate: 0.85 }); });
-        this.time.delayedCall(2100, () => this.leaveTo('JoyHouse', { entry: 'joy' }));
-      }, true);
-    });
-  }
-
-  // ---------- СМЕРТЬ ----------
-  onRespawn() {
-    this.clearEnemies();
-    if (this.act === 'smile') { this.endAlarm(); this.check = null; this.busy = false; return; }
-    if (this.act === 'revolt') return this.restartWave();
-    this.restartBoss();
-  }
-
-  // посреди боя спутники не болтают о погоде
-  bark(c, kind) { if (kind !== 'idle' || !(this.waveOn || this.boss?.active || this.alarm || this.check)) super.bark(c, kind); }
+  // на площади не до болтовни о погоде
+  bark(c, kind) { if (kind !== 'idle') super.bark(c, kind); }
 
   // городские сценки (вор, патруль, мужик на базаре) здесь не идут
   onSwing() { return false; }
 }
 
-Object.assign(JoyScene.prototype, JoyRevoltMixin, JoyBossMixin);
+Object.assign(JoyScene.prototype, JoyBossMixin, JoyFinaleMixin);
