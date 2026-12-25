@@ -5,6 +5,7 @@ import { HEROES } from '../data/heroes.js';
 import { WORLD } from '../gfx/palette.js';
 import { save } from '../systems/save.js';
 import { FieldScene, ORIGIN_Y } from './Field.js';
+import { EventsMixin } from './forestEvents.js';
 import { HutMixin, HUT, CHOP_TREES } from './forestHut.js';
 
 // Лес Хмарь: вид сверху, туман, лучи света сквозь кроны.
@@ -15,12 +16,13 @@ const NORTH_TRAIL = { x: 300, y: 592 };  // от костра на север �
 
 // Врагов меньше, но каждый опаснее (серии ударов, волки кружат)
 const SPAWNS = [
-  { type: 'hollow', x: 700, y: 600, n: 2 },
+  { type: 'hollow', x: 570, y: 690, n: 1 },   // первый враг: один на один, чтобы освоиться
+  { type: 'hollow', x: 700, y: 560, n: 1 },
   { type: 'wolf', x: 900, y: 400, n: 2 },
   { type: 'hollow', x: 1150, y: 880, n: 2 },
   { type: 'wolf', x: 1300, y: 330, n: 2 },
   { type: 'hollow', x: 600, y: 260, n: 1 },
-  { type: 'wolf', x: 1000, y: 800, n: 1 },
+  { type: 'wolf', x: 1000, y: 920, n: 1 },
   { type: 'hollow', x: 1420, y: 620, n: 1 },
 ];
 
@@ -83,6 +85,7 @@ export class ForestScene extends FieldScene {
   handleResume(_sys, data) { this.onResume(data); }
 
   spawnEnemies() {
+    this.placeLumber();
     SPAWNS.forEach((sp) => {
       for (let i = 0; i < sp.n; i++) this.spawnEnemy(sp.type, sp.x + Phaser.Math.Between(-50, 50), sp.y + Phaser.Math.Between(-40, 40));
     });
@@ -120,7 +123,7 @@ export class ForestScene extends FieldScene {
       const sh = 0.82 + rnd.frac() * 0.18;          // лёгкая разница в тоне — лес не выглядит копипастой
       img.setTint(Phaser.Display.Color.GetColor(255 * sh, 255 * Math.min(1, sh + 0.05), 255 * sh));
       this.treeImgs.push(img);
-      this.addBlock(x, y - 4, big ? 16 : 12, 8);
+      img.block = this.addBlock(x, y - 4, big ? 16 : 12, 8);
     };
     for (let y = 40; y < this.worldH + 40; y += 44) {
       for (let x = 10; x < this.worldW; x += 46) {
@@ -182,6 +185,7 @@ export class ForestScene extends FieldScene {
     }
     // Глава IV: поляна для хижины, сухие деревья, материалы
     this.buildHut();
+    this.buildEvents();
   }
 
   toCity() {
@@ -227,6 +231,7 @@ export class ForestScene extends FieldScene {
 
   updateWorld(time) {
     this.updatePickups();
+    this.updateEvents(time);
     const cam = this.cameras.main;
     this.fogA.tilePositionX = cam.scrollX * 0.9 + time * 0.006;
     this.fogA.tilePositionY = cam.scrollY * 0.9 + Math.sin(time / 7000) * 10;
@@ -298,4 +303,4 @@ export class ForestScene extends FieldScene {
   }
 }
 
-Object.assign(ForestScene.prototype, HutMixin);
+Object.assign(ForestScene.prototype, HutMixin, EventsMixin);
