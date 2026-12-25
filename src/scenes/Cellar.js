@@ -17,25 +17,20 @@ const W = 640, H = 270;   // по вертикали весь подвал вл�
 const FLOOR = { x: 14, y: 76, w: W - 28, h: H - 82 };   // где можно ходить
 const ROUND_S = 75;
 const START = { x: 320, y: 170 };
-const HATCH = { x: 300, y: 238 };          // люк для мусора
-const STAND = { x: 384, y: 106 };         // стойка с вёдрами
 const SACKS = { x: 590, y: 244 };         // мешки с зерном — крысиная цель
 const HOLES = [{ x: 22, y: 150 }, { x: 22, y: 250 }, { x: 250, y: 80 }, { x: 618, y: 150 }, { x: 140, y: 262 }];
 const LEAKY = [{ x: 100, y: 76 }, { x: 180, y: 76 }, { x: 450, y: 76 }, { x: 530, y: 76 }];   // бочки у стены
 const ROT_BARREL = { x: 310, y: 76 };
 const MASTER_POS = { x: 580, y: 118 };
 // сколько «срача» в секунду добавляет каждая брошенная беда
-const MESS = { dirt: 0.6, trash: 0.35, rat: 0.7, ratEat: 3.2, leak: 1.3, full: 0.8 };
+const MESS = { dirt: 0.6, rat: 0.7, ratEat: 3.2, leak: 1.3 };
 const ORDERS = {
   dirt: ['Грязь! Вон там! Мети!', 'Кто тут насрал? Убрать!', 'Опять натоптали, сволочи!'],
   rat: ['Крыса! К мешкам бежит! Бей!', 'Крысы в зерне! Метлой её!', 'Вон, вон серая! Дави!'],
   leak: ['Бочка течёт! Заткни, живо!', 'Течь! Затыкай, пока не залило!', 'Капает! Пробку вбей, бестолочь!'],
-  full: ['Ведро полное! Вылей в люк!', 'Ведро до краёв — в люк его!'],
   good: ['Во! Можешь, когда хочешь!', 'Шустрый! Взял бы в подмастерья.', 'Так держать!'],
   bad: ['Да что ж такое-то!', 'Ты убираешь или в гостях?!', 'Срач растёт, бездельник!'],
 };
-const CARRY_NAME = { trash: 'мусор', bucket: 'пустое ведро', full: 'полное ведро' };
-const CARRY_TEX = { trash: 'c_bag', bucket: 'c_bucket', full: 'c_bucket_full' };
 
 export class CellarScene extends Phaser.Scene {
   constructor() { super('Cellar'); }
@@ -88,7 +83,6 @@ export class CellarScene extends Phaser.Scene {
       if (this.state === 'result' && e.code === 'KeyR') return this.again();
       if (this.state !== 'play') return;
       if (e.code === 'Space' || e.code === 'KeyJ') this.swing();
-      if (e.code === 'KeyE') this.use();
     });
     this.input.on('pointerdown', () => {
       if (this.dialogue.active) this.dialogue.next();
@@ -118,18 +112,6 @@ export class CellarScene extends Phaser.Scene {
     g.fillStyle(0x2a3a22, 0.95).fillEllipse(13, 6, 26, 11).fillStyle(0x4a6a8a, 0.9).fillEllipse(11, 5, 18, 7);
     g.fillStyle(0xb8d8f0, 0.8).fillEllipse(8, 4, 6, 2);
     gen('c_puddle', 26, 12);
-    // мешок мусора
-    g.fillStyle(0x3a2c20).fillEllipse(9, 12, 18, 14).fillStyle(0x5a4630).fillEllipse(8, 10, 12, 9);
-    g.fillStyle(0x2a2018).fillRect(7, 2, 4, 4).fillStyle(0x8a7050).fillRect(6, 5, 6, 2);
-    gen('c_bag', 18, 19);
-    // ведро: пустое и полное
-    const bucket = (water) => {
-      g.fillStyle(0x5a5e68).fillRect(2, 5, 14, 12).fillStyle(0x7a808c).fillRect(2, 5, 14, 3).fillStyle(0x3a3e48).fillRect(2, 15, 14, 2);
-      g.lineStyle(1, 0x9aa0aa).beginPath().arc(9, 6, 6, Math.PI, 0).strokePath();
-      if (water) g.fillStyle(0x4a7a9a).fillRect(3, 6, 12, 2).fillStyle(0xa8d0f0).fillRect(5, 6, 4, 1);
-    };
-    bucket(false); gen('c_bucket', 18, 18);
-    bucket(true); gen('c_bucket_full', 18, 18);
     // мешок зерна
     g.fillStyle(0xb89a60).fillEllipse(11, 12, 22, 18).fillStyle(0xd8b878).fillEllipse(10, 9, 14, 9).fillStyle(0x8a7040).fillRect(8, 1, 6, 4);
     gen('c_sack', 22, 21);
@@ -190,7 +172,6 @@ export class CellarScene extends Phaser.Scene {
     });
 
     // мешки с зерном (цель крыс) и норы
-    this.standBuckets = [];   // вёдра и люк убраны ради простоты, старый код их ещё знает
     [[-16, 0], [14, 4], [0, -10]].forEach(([dx, dy]) => this.add.image(SACKS.x + dx, SACKS.y + dy, 'c_sack').setOrigin(0.5, 1).setScale(1.5).setDepth(SACKS.y + dy));
     txt(this, SACKS.x, SACKS.y + 12, 'зерно', 7, '#a89ab8', { origin: 0.5 }).setDepth(SACKS.y + 12);
     block(SACKS.x, SACKS.y - 6, 54, 14);
@@ -225,8 +206,6 @@ export class CellarScene extends Phaser.Scene {
     this.physics.world.setBounds(FLOOR.x, FLOOR.y, FLOOR.w, FLOOR.h);
     this.hero.setCollideWorldBounds(true);
     this.physics.add.collider(this.hero, this.obstacles);
-    this.carry = null;                      // что несёт: { kind: 'trash' | 'bucket' | 'full' }
-    this.carryImg = this.add.image(0, 0, 'c_bag').setVisible(false).setScale(2);
     this.ring = this.add.graphics().setDepth(1000);
     this.hintT = txt(this, 0, 0, '', 7, '#ffe08a', { origin: 0.5, strokeThickness: 3 }).setDepth(1600).setVisible(false);
   }
@@ -283,12 +262,12 @@ export class CellarScene extends Phaser.Scene {
     this.state = 'play';
     this.t0 = this.time.now;
     this.chaos = 0; this.chaosSum = 0; this.chaosN = 0;
-    this.stats = { dirt: 0, trash: 0, rat: 0, leak: 0, full: 0 };
+    this.stats = { dirt: 0, rat: 0, leak: 0 };
     this.clearTasks();
     this.nextSpawn = this.time.now + 2500;
     this.nextOrder = 0;
     this.song?.destroy();
-    this.song = this.sound.add(this.songKey, { volume: 0.5, loop: true });
+    this.song = this.sound.add(this.songKey, { volume: 0.5 * audio(this.game).vol.music, loop: true });
     this.song.play();
     this.boxGlow.setAlpha(0.6);
     this.noteFx = this.time.addEvent({ delay: 520, loop: true, callback: () => {
@@ -301,8 +280,6 @@ export class CellarScene extends Phaser.Scene {
 
   clearTasks() {
     [...this.tasks].forEach((t) => this.removeTask(t));
-    this.dropCarry();
-    this.standBuckets.forEach((b) => b.setVisible(true));
   }
 
   elapsed() { return (this.time.now - this.t0) / 1000; }
@@ -317,7 +294,7 @@ export class CellarScene extends Phaser.Scene {
       kind = Phaser.Utils.Array.GetRandom(pool);
     }
     const free = (x, y) => !this.tasks.some((t) => Math.hypot(t.x - x, t.y - y) < 44)
-      && Math.hypot(HATCH.x - x, HATCH.y - y) > 50 && Math.hypot(SACKS.x - x, SACKS.y - y) > 50 && Math.hypot(MASTER_POS.x - x, MASTER_POS.y - y) > 40;
+      && Math.hypot(SACKS.x - x, SACKS.y - y) > 50 && Math.hypot(MASTER_POS.x - x, MASTER_POS.y - y) > 40;
     let t;
     if (kind === 'dirt') {
       let x, y, n = 0;
@@ -332,10 +309,10 @@ export class CellarScene extends Phaser.Scene {
       this.sfx('s_yelp', { volume: 0.25, rate: 2.4 });
     } else if (kind === 'leak') {
       const b = Phaser.Utils.Array.GetRandom(this.barrels.filter((bb) => !this.tasks.some((tt) => tt.barrel === bb)));
-      if (!b || this.tasks.filter((tt) => tt.kind === 'leak' && !tt.bucket).length >= 2) return this.spawnTask('dirt');
+      if (!b || this.tasks.filter((tt) => tt.kind === 'leak').length >= 2) return this.spawnTask('dirt');
       const puddle = this.add.image(b.x, b.y + 18, 'c_puddle').setScale(0.6).setDepth(-2);
       const drip = this.add.particles(b.x + 8, b.y - 14, 'px', { speedY: { min: 30, max: 50 }, gravityY: 200, lifespan: 220, scale: 1.4, tint: 0x6a9ac8, frequency: 110 }).setDepth(b.y + 1);
-      t = { kind, x: b.x, y: b.y + 20, barrel: b, puddle, drip, bucket: null, fill: 0, progress: 0, nextMud: this.time.now + 9000 };
+      t = { kind, x: b.x, y: b.y + 20, barrel: b, puddle, drip, progress: 0, nextMud: this.time.now + 9000 };
     } else return;
     t.mark = txt(this, t.x, t.y - 30, '!', 12, '#ff6a5a', { origin: 0.5, bold: true, strokeThickness: 3 }).setDepth(1500);
     this.tweens.add({ targets: t.mark, y: t.mark.y - 5, duration: 300, yoyo: true, repeat: -1 });
@@ -350,7 +327,7 @@ export class CellarScene extends Phaser.Scene {
   }
 
   removeTask(t) {
-    [t.img, t.mark, t.puddle, t.drip, t.bucket].forEach((o) => o?.destroy());
+    [t.img, t.mark, t.puddle, t.drip].forEach((o) => o?.destroy());
     this.tasks = this.tasks.filter((x) => x !== t);
   }
 
@@ -370,13 +347,12 @@ export class CellarScene extends Phaser.Scene {
     if (k.up.isDown || k.up2.isDown) vy -= 1;
     if (k.down.isDown || k.down2.isDown) vy += 1;
     const sweeping = k.use.isDown ? this.sweepTarget() : null;
-    const sp = sweeping ? 0 : (this.carry ? 115 : 140);
+    const sp = sweeping ? 0 : 140;
     const l = Math.hypot(vx, vy) || 1;
     h.setVelocity((vx / l) * sp, (vy / l) * sp);
     if (vx && !sweeping) h.setFlipX(vx < 0);
     if (time > (h.lock || 0)) h.play(`${this.heroId}_${(vx || vy) && !sweeping ? 'walk' : 'idle'}`, true);
     h.setDepth(h.y);
-    if (this.carry) this.carryImg.setPosition(h.x + (h.flipX ? -14 : 14), h.y - 40).setDepth(h.y + 1);
 
     // подметание: держи E у грязи
     if (sweeping) {
@@ -400,10 +376,8 @@ export class CellarScene extends Phaser.Scene {
     let rate = 0;
     for (const t of [...this.tasks]) {
       if (t.kind === 'dirt') rate += MESS.dirt;
-      else if (t.kind === 'trash') rate += MESS.trash;
       else if (t.kind === 'rat') rate += this.updateRat(t, dt);
       else if (t.kind === 'leak') rate += this.updateLeak(t, dt);
-      else if (t.kind === 'full') rate += MESS.full;
     }
     this.chaos = Phaser.Math.Clamp(this.chaos + (rate - 0.9) * dt * 2.3, 0, 100);   // срач копится быстро
     this.chaosSum += this.chaos * dt; this.chaosN += dt;
@@ -421,7 +395,6 @@ export class CellarScene extends Phaser.Scene {
   }
 
   sweepTarget() {
-    if (this.carry) return null;
     const h = this.hero;
     let best = null, bd = 40;
     this.tasks.forEach((t) => { if (t.kind !== 'dirt' && t.kind !== 'leak') return; const d = Math.hypot(t.x - h.x, t.y - h.y); if (d < bd) { bd = d; best = t; } });
@@ -472,19 +445,6 @@ export class CellarScene extends Phaser.Scene {
   }
 
   updateLeak(t, dt) {
-    if (t.bucket) {
-      t.fill += dt / 4;                     // ведро наполняется
-      if (t.fill >= 1) {
-        // полное ведро — теперь его в люк, а бочку заткнули
-        const { x, y } = t;
-        this.stats.leak++;
-        this.removeTask(t);
-        const img = this.add.image(x + 8, y + 6, 'c_bucket_full').setOrigin(0.5, 1).setScale(1.4).setDepth(y);
-        this.tasks.push({ kind: 'full', x: x + 8, y, img });
-        this.order('full', true);
-      }
-      return 0.2;
-    }
     t.puddle.setScale(Math.min(3.2, t.puddle.scale + dt * 0.12));
     // забытая течь разливается: раз в 9 с рядом появляется новая грязь
     if (this.time.now > t.nextMud) {
@@ -500,56 +460,6 @@ export class CellarScene extends Phaser.Scene {
     }
     return MESS.leak;
   }
-
-  near(x, y, r = 40) { return Math.hypot(x - this.hero.x, y - this.hero.y) < r; }
-
-  // E: взять / подставить / выбросить
-  use() {
-    const c = this.carry;
-    if (c) {
-      if ((c.kind === 'trash' || c.kind === 'full') && this.near(HATCH.x, HATCH.y, 50)) {
-        this.stats[c.kind]++;
-        this.sfx('s_splash', { volume: 0.5 });
-        this.dust.explode(10, HATCH.x, HATCH.y);
-        this.chaos = Math.max(0, this.chaos - 4);
-        if (c.kind === 'full') this.standBuckets.find((b) => !b.visible)?.setVisible(true);   // пустое ведро — обратно на стойку
-        this.dropCarry();
-        if (Math.random() < 0.3) this.masterSay(Phaser.Utils.Array.GetRandom(ORDERS.good));
-        return;
-      }
-      if (c.kind === 'bucket') {
-        const leak = this.leakNear();
-        if (leak) {
-          leak.bucket = this.add.image(leak.barrel.x + 8, leak.barrel.y + 26, 'c_bucket').setOrigin(0.5, 1).setScale(1.4).setDepth(leak.barrel.y + 26);
-          leak.mark?.setVisible(false);
-          this.sfx('s_metal', { volume: 0.4 });
-          this.dropCarry();
-          return;
-        }
-        if (this.near(STAND.x, STAND.y, 50)) { this.standBuckets.find((b) => !b.visible)?.setVisible(true); this.dropCarry(); return; }
-      }
-      this.flashNote(c.kind === 'bucket' ? 'Ведро — под капающую бочку или обратно на стойку' : 'Это — в ЛЮК, внизу посередине');
-      return;
-    }
-    // руки пустые: подобрать
-    const item = this.itemNear();
-    if (item) { this.takeCarry(item.kind); this.removeTask(item); return; }
-    if (this.near(STAND.x, STAND.y, 50)) {
-      const b = this.standBuckets.find((bb) => bb.visible);
-      if (b) { b.setVisible(false); this.takeCarry('bucket'); } else this.flashNote('Вёдра кончились — вылей полные в люк');
-    }
-  }
-
-  itemNear() { return this.tasks.find((t) => (t.kind === 'trash' || t.kind === 'full') && this.near(t.x, t.y, 36)); }
-  leakNear() { return this.tasks.find((t) => t.kind === 'leak' && !t.bucket && this.near(t.x, t.y, 44)); }
-
-  takeCarry(kind) {
-    this.carry = { kind };
-    this.carryImg.setTexture(CARRY_TEX[kind]).setVisible(true);
-    this.sfx('s_click', { volume: 0.5 });
-  }
-
-  dropCarry() { this.carry = null; this.carryImg?.setVisible(false); }
 
   // Пробел / J / клик — метлой: крысы в радиусе удара дохнут
   swing() {
@@ -575,27 +485,14 @@ export class CellarScene extends Phaser.Scene {
 
   // подсказка над тем, с чем можно что-то сделать прямо сейчас
   drawHints() {
-    const g = this.ring, c = this.carry;
+    const g = this.ring;
     g.clear();
     let hint = null, at = null;
     const dirt = this.sweepTarget();
     if (dirt) {
       hint = dirt.kind === 'leak' ? 'держи E — заткнуть' : 'держи E — мести'; at = dirt;
       g.lineStyle(2, 0x6ff0e0).beginPath().arc(dirt.x, dirt.y, 16, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.02, dirt.progress)).strokePath();
-    } else if (c && c.kind !== 'bucket' && this.near(HATCH.x, HATCH.y, 50)) { hint = 'E — в люк'; at = HATCH; }
-    else if (c?.kind === 'bucket') {
-      const l = this.leakNear();
-      if (l) { hint = 'E — подставить ведро'; at = l; } else if (this.near(STAND.x, STAND.y, 50)) { hint = 'E — вернуть ведро'; at = STAND; }
-    } else if (!c) {
-      const it = this.itemNear();
-      if (it) { hint = 'E — взять'; at = it; } else if (this.near(STAND.x, STAND.y, 50)) { hint = 'E — взять ведро'; at = STAND; }
     }
-    // ведро под течью: полоска наполнения
-    this.tasks.forEach((t) => {
-      if (t.kind === 'leak' && t.bucket) {
-        g.fillStyle(0x1a2030).fillRect(t.barrel.x - 4, t.barrel.y + 30, 24, 3).fillStyle(0x6ab0e0).fillRect(t.barrel.x - 4, t.barrel.y + 30, 24 * t.fill, 3);
-      }
-    });
     this.hintT.setVisible(!!hint);
     if (hint) this.hintT.setText(hint).setPosition(at.x, at.y - 22);
   }
@@ -610,11 +507,10 @@ export class CellarScene extends Phaser.Scene {
     ];
     this.chaosBar = this.add.rectangle(12, 24, 0, 6, 0x8ad040).setOrigin(0);
     this.timerT = txt(this, SW - 10, 9, '', 9, '#ffe08a', { origin: [1, 0], bold: true });
-    this.carryT = txt(this, SW - 10, 25, '', 7, '#c8bcd0', { origin: [1, 0] });
-    [...this.hud, this.chaosBar, this.timerT, this.carryT].forEach((o, i) => o.setScrollFactor(0).setDepth(z + (i > 1 ? 2 : 1)).setVisible(false));
+    [...this.hud, this.chaosBar, this.timerT].forEach((o, i) => o.setScrollFactor(0).setDepth(z + (i > 1 ? 2 : 1)).setVisible(false));
   }
 
-  showHud(on) { [...this.hud, this.chaosBar, this.timerT, this.carryT].forEach((o) => o.setVisible(on)); }
+  showHud(on) { [...this.hud, this.chaosBar, this.timerT].forEach((o) => o.setVisible(on)); }
 
   updateHud() {
     if (!this.timerT.visible) this.showHud(true);
@@ -622,7 +518,6 @@ export class CellarScene extends Phaser.Scene {
     this.chaosBar.width = 124 * c;
     this.chaosBar.fillColor = c > 0.75 ? 0xff4a3a : c > 0.45 ? 0xffb040 : 0x8ad040;
     this.timerT.setText(`${Math.max(0, Math.ceil(ROUND_S - this.elapsed()))} с`);
-    this.carryT.setText(this.carry ? `В руках: ${CARRY_NAME[this.carry.kind]}` : '');
     if (c > 0.75 && this.time.now > (this.nextBad || 0)) { this.nextBad = this.time.now + 5000; this.masterSay(Phaser.Utils.Array.GetRandom(ORDERS.bad)); }
   }
 

@@ -1,7 +1,7 @@
 // Сохранение в localStorage браузера. Сервера нет — данные остаются у игрока.
 // Безопасность: файл сохранения может быть подделан или испорчен, поэтому
 // при загрузке всё проверяем и обрезаем до допустимых значений, а не доверяем.
-import { HERO_IDS, MAX_LEVEL } from '../data/heroes.js';
+import { HERO_IDS, MAX_LEVEL, WEAPONS } from '../data/heroes.js';
 
 const KEY = 'gnomski-dom-save-v1';
 
@@ -17,6 +17,7 @@ export function defaultSave(hero) {
     loc: 'forest',                             // где герой: forest | city | fortress | source
     // все сюжетные флаги должны быть перечислены здесь: при загрузке остальные отбрасываются
     flags: {
+      forestIntro: false,
       bottlesDone: false, seenCity: false, cityIntro: false, bazaarDone: false, seenFortress: false, fortressIntro: false,
       crazyDone: false, marishkaDone: false, rotaDone: false, doorKnocked: false, hknightDone: false,
       ch5Seen: false, cellarDone: false, snowSeen: false, snowDone: false,
@@ -44,6 +45,9 @@ export function validate(raw) {
   s.flags.mats = {};
   for (const k of MAT_KEYS) { const n = clampInt(rf.mats?.[k], 0, 20, 0); if (n) s.flags.mats[k] = n; }
   s.flags.matsTaken = Array.isArray(rf.matsTaken) ? rf.matsTaken.filter((x) => typeof x === 'string' || Number.isInteger(x)).slice(0, 60) : [];
+  // выбранное оружие: только то, что есть в игре и принадлежит этому герою
+  s.weapons = {};
+  for (const h of HERO_IDS) { const w = raw.weapons?.[h]; if (typeof w === 'string' && Object.hasOwn(WEAPONS, w) && WEAPONS[w].hero === h) s.weapons[h] = w; }
   s.loc = ['forest', 'city', 'fortress', 'source'].includes(raw.loc) ? raw.loc : 'forest';
   for (const k of Object.keys(s.trust)) s.trust[k] = clampInt(raw.trust?.[k], 0, 100, 0);
   return s;

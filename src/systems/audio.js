@@ -1,8 +1,9 @@
 // Музыка и звуки. Музыка плавно перетекает между темами (лес <-> бой и т.д.).
-// M — выключить/включить звук. Настройка хранится в localStorage.
+// M — выключить/включить звук; громкость музыки и звуков — в меню паузы (Esc). Настройки хранятся в localStorage.
 const MUSIC_VOL = 0.45;
 const SFX_VOL = 0.7;
 const MUTE_KEY = 'gnomski-dom-mute';
+const VOL_KEY = 'gnomski-dom-volume';
 
 export const MUSIC = ['m_title', 'm_forest', 'm_battle', 'm_campfire', 'm_bottles', 'm_city', 'm_bazaar', 'm_fortress', 'm_boss', 'm_cellar', 'm_snow'];
 export const SFX = ['s_swing', 's_swing_heavy', 's_hit', 's_metal', 's_step', 's_dodge', 's_glass', 's_splash',
@@ -20,14 +21,27 @@ class AudioManager {
     this.currentKey = null;
     try { this.muted = localStorage.getItem(MUTE_KEY) === '1'; } catch { this.muted = false; }
     game.sound.mute = this.muted;
+    // громкость 0..1; в localStorage может лежать что угодно — проверяем
+    this.vol = { music: 1, sfx: 1 };
+    try {
+      const v = JSON.parse(localStorage.getItem(VOL_KEY));
+      for (const k of ['music', 'sfx']) if (Number.isFinite(v?.[k])) this.vol[k] = Math.min(1, Math.max(0, v[k]));
+    } catch { /* останется полная */ }
+  }
+
+  setVolume(kind, v) {
+    this.vol[kind] = Math.min(1, Math.max(0, Math.round(v * 10) / 10));
+    try { localStorage.setItem(VOL_KEY, JSON.stringify(this.vol)); } catch { /* ничего */ }
+    if (kind === 'music' && this.current) { this.current.fadeId = null; this.current.setVolume(MUSIC_VOL * this.vol.music); }
   }
 
   // Плавно изменить громкость. Считаем по реальному времени, а не твином сцены:
   // сцена может встать на паузу или закрыться посреди перехода.
   fadeTo(_scene, snd, to, ms, done) {
     const from = snd.volume, t0 = performance.now();
+    const id = snd.fadeId = {};   // новый переход или ручная громкость отменяют старый
     const step = () => {
-      if (!snd.manager || snd.pendingRemove) return;
+      if (!snd.manager || snd.pendingRemove || snd.fadeId !== id) return;
       const k = Math.min(1, (performance.now() - t0) / ms);
       snd.setVolume(from + (to - from) * k);
       if (k < 1) requestAnimationFrame(step); else done?.();
@@ -44,14 +58,14 @@ class AudioManager {
     if (!key) { this.current = null; return; }
     const m = this.game.sound.add(key, { loop: true, volume: 0 });
     m.play();
-    this.fadeTo(scene, m, MUSIC_VOL, fade);
+    this.fadeTo(scene, m, MUSIC_VOL * this.vol.music, fade);
     this.current = m;
   }
 
   sfx(key, opts = {}) {
     if (!this.game.cache.audio.exists(key)) return;
     this.game.sound.play(key, {
-      volume: (opts.volume ?? 1) * SFX_VOL,
+      volume: (opts.volume ?? 1) * SFX_VOL * this.vol.sfx,
       rate: opts.rate ?? 1 + (Math.random() - 0.5) * (opts.vary ?? 0.1), // разброс высоты — звук не надоедает
       detune: 0,
     });

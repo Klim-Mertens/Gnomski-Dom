@@ -1,3 +1,4 @@
+import { audio } from '../systems/audio.js';
 import Phaser from 'phaser';
 import { PHRASES, HERMIT, CAMPFIRE_LINES, POKOY_TALK, RETREAT_TALK } from '../data/texts.js';
 import { HEROES } from '../data/heroes.js';
@@ -53,7 +54,9 @@ export class ForestScene extends FieldScene {
   onEnter() {
     if (this.entry === 'retreat') return this.playScript(RETREAT_TALK);
     if (this.entry === 'snow') return this.playScript([['hero', this.saveData.flags.sourceDone ? 'Хмарь. Даже туман сегодня какой-то не такой зелёный.' : 'Обратно в Хмарь. Никогда не думал, что буду рад этому лесу.']]);
-    if (this.entry !== 'start') return;
+    const f = this.saveData.flags;
+    if (this.entry !== 'start' || f.forestIntro || f.bottlesDone) return;   // вступление — один раз, а не при каждом «продолжить»
+    f.forestIntro = true; save(this.saveData);
     this.dialogue.show(HEROES.valder.name, POKOY_TALK.valder,
       () => this.dialogue.show(HEROES.edrik.name, POKOY_TALK.edrik,
         () => this.dialogue.show(HEROES.yarka.name, POKOY_TALK.yarka)));
@@ -239,7 +242,7 @@ export class ForestScene extends FieldScene {
     }
     // Треск костра громче вблизи
     const fd = Phaser.Math.Distance.Between(this.player.x, this.player.y, CAMPFIRE.x, CAMPFIRE.y);
-    this.fireLoop.setVolume(Phaser.Math.Clamp(1 - fd / 260, 0, 1) * 0.6);
+    this.fireLoop.setVolume(Phaser.Math.Clamp(1 - fd / 260, 0, 1) * 0.6 * audio(this.game).vol.sfx);
   }
 
   // ---------- ВЗАИМОДЕЙСТВИЕ ----------

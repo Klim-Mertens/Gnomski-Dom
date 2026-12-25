@@ -53,12 +53,14 @@ export class Dialogue {
     this.name = txt(scene, 18, H - 60, '', 8, '#6ff0e0', { bold: true }).setScrollFactor(0).setDepth(9991);
     this.body = txt(scene, 18, H - 49, '', 8, '#e8dccc', { wrap: W - 40 }).setScrollFactor(0).setDepth(9991);
     this.hint = txt(scene, W - 16, H - 14, '[Пробел]', 6, '#8a8090', { origin: [1, 0.5] }).setScrollFactor(0).setDepth(9991);
-    this.active = false;
+    this.active = false; this.queue = [];
     this.hide();
   }
 
   // slow — реплику можно закрыть, только когда прошло время на чтение (сцены с Регентом)
   show(name, lines, onDone, slow = false) {
+    // уже идёт разговор — новый ждёт своей очереди (раньше он затирал старый, и сцена могла зависнуть)
+    if (this.active) { this.queue.push([name, lines, onDone, slow]); return; }
     this.slow = slow;
     this.lines = lines; this.i = 0; this.onDone = onDone; this.active = true;
     this.box.setVisible(true); this.name.setVisible(true).setText(name);
@@ -105,7 +107,10 @@ export class Dialogue {
     }
     if (this.scene.time.now < this.readyAt) return;
     this.i++;
-    if (this.i >= this.lines.length) { this.hide(); this.onDone?.(); }
+    if (this.i >= this.lines.length) {
+      this.hide(); this.onDone?.();
+      if (!this.active && this.queue.length) this.show(...this.queue.shift());
+    }
     else this.typeLine();
   }
 

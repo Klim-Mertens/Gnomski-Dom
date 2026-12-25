@@ -91,7 +91,7 @@ export class CookingScene extends Phaser.Scene {
     c.done += (2 + c.heat * c.heat * 38) * c.speed * dt;
     this.stick.y = this.stickY; this.food.y = this.stickY - 2;
     this.food.angle = Math.sin(this.time.now / 300) * 4;
-    this.sizzle.setVolume(0.15 + c.heat * 0.6);
+    this.sizzle.setVolume((0.15 + c.heat * 0.6) * audio(this.game).vol.sfx);
     // цвет: сырой — бледный, готовый — свой, перегоревший — чёрный
     const d = c.done;
     const col = d < ZONE[0] ? { r: 255, g: 230 + 25 * d / ZONE[0], b: 220 + 35 * d / ZONE[0] }

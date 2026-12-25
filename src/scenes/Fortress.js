@@ -18,6 +18,12 @@ const WAVES = [
 export class FortressScene extends FieldScene {
   constructor() { super('Fortress'); }
 
+  // Пока рядом враги или идёт бой с Брамом, мост закрыт: раньше из боя вываливались в город, и волны начинались заново
+  exitLocked() {
+    const p = this.player;
+    return this.bossFight || this.enemies.getChildren().some((e) => e.active && Phaser.Math.Distance.Between(e.x, e.y, p.x, p.y) < 180);
+  }
+
   iso(i, j) { const L = this.L; return { x: L.ox + (i - j) * L.tw / 2, y: L.oy + (i + j) * L.th / 2 }; }
 
   spawnPoint() { const [x, y] = this.cache.json.get('fortressLayout').spawn; return { x, y }; }
@@ -41,9 +47,10 @@ export class FortressScene extends FieldScene {
       this.waveBusy = true;
       this.wave++;
       this.time.delayedCall(1800, () => {
+        if (!this.waveBusy || this.dead) return;   // пал в паузе между волнами — волну запустит возвращение к жизни
         this.announce(`Волна ${this.wave + 1} из ${WAVES.length}`, this.wave === WAVES.length - 1 ? 'Последние. Регент бросил всех.' : 'Из донжона выходят ещё.');
         this.sfx('s_door'); this.cameras.main.shake(200, 0.004);
-        this.time.delayedCall(1200, () => { this.spawnWave(this.wave); this.waveBusy = false; });
+        this.time.delayedCall(1200, () => { if (!this.waveBusy || this.dead) return; this.spawnWave(this.wave); this.waveBusy = false; });
       });
       return;
     }
@@ -63,13 +70,14 @@ export class FortressScene extends FieldScene {
     }
   }
 
-  onRespawn() { this.clearEnemies(); this.bossFight = false; this.boss = null; this.spawnEnemies(); }
+  // после смерти бой продолжается с той волны, на которой пал, а не с самой первой
+  onRespawn() { this.keepWave = this.wave; this.clearEnemies(); this.bossFight = false; this.boss = null; this.spawnEnemies(); }
 
   spawnEnemies() {
     // после победы над Ротой в цитадели бродит только небольшой патруль
-    this.wave = 0; this.waveBusy = false;
+    this.wave = this.keepWave || 0; this.keepWave = 0; this.waveBusy = false;
     if (this.saveData.flags.rotaDone) { this.spawnWave(0, 2); return; }
-    this.spawnWave(0);
+    this.spawnWave(this.wave);
   }
 
   spawnWave(n, limit = 99) {

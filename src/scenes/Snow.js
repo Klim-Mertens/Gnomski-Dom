@@ -47,8 +47,11 @@ export class SnowScene extends Phaser.Scene {
   create() {
     this.sfx = (k, o) => audio(this.game).sfx(k, o);
     audio(this.game).music('m_snow', this, 2500);
-    this.wind = this.sound.add('s_wind', { loop: true, volume: 0.3 });
+    this.wind = this.sound.add('s_wind', { loop: true, volume: 0.3 * audio(this.game).vol.sfx });
     this.wind.play();
+    const windVol = () => this.wind.setVolume(0.3 * audio(this.game).vol.sfx);
+    this.events.on('resume', windVol);
+    this.events.once('shutdown', () => this.events.off('resume', windVol));
     this.events.once('shutdown', () => this.wind?.stop());
 
     this.buildField();

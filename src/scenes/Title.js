@@ -11,7 +11,7 @@ export class TitleScene extends Phaser.Scene {
   constructor() { super('Title'); }
 
   create() {
-    this.starting = false;
+    this.starting = false; this.sureNew = false;
     const W = this.scale.width, H = this.scale.height;
     audio(this.game).music('m_title', this);
     this.land = buildLandscape(this);
@@ -38,19 +38,23 @@ export class TitleScene extends Phaser.Scene {
       return { frame, spr, id };
     });
 
-    const contLabel = this.saveData ? `Enter — продолжить за ${HEROES[this.saveData.hero].name} (ур. ${this.saveData.level})   ·   N — новая игра` : 'Enter или клик — начать';
+    const contLabel = this.saveData ? `Enter или клик — продолжить (отряд ур. ${this.saveData.level})   ·   N — новая игра` : 'Enter или клик — начать';
     txt(this, W / 2, 219, '← → выбрать героя.  Двое других пойдут спутниками.', 8, '#c8b8a8', { origin: 0.5 });
-    txt(this, W / 2, 233, contLabel, 8, '#e0b040', { origin: 0.5 });
+    this.contTxt = txt(this, W / 2, 233, contLabel, 8, '#e0b040', { origin: 0.5 });
     txt(this, W / 2, 249, 'WASD — ходить · Shift — бег · Пробел — перекат · ЛКМ/J — удар (держи — сильный) · Ctrl/ПКМ/F — щит', 7, '#8a7e98', { origin: 0.5 });
-    txt(this, W / 2, 261, '1-3 — сменить героя · X/колесо — оружие · R — ярость · E — действие · Tab — карта · M — звук · F9 — меню разработчика', 7, '#8a7e98', { origin: 0.5 });
+    txt(this, W / 2, 261, '1-3 — сменить героя · X/колесо — оружие · R — ярость · E — действие · Tab — карта · Esc — пауза · F9 — меню разработчика', 7, '#8a7e98', { origin: 0.5 });
 
     const k = this.input.keyboard;
     k.on('keydown-LEFT', () => { this.sel = (this.sel + 2) % 3; this.refresh(); });
     k.on('keydown-A', () => { this.sel = (this.sel + 2) % 3; this.refresh(); });
     k.on('keydown-RIGHT', () => { this.sel = (this.sel + 1) % 3; this.refresh(); });
     k.on('keydown-D', () => { this.sel = (this.sel + 1) % 3; this.refresh(); });
-    k.on('keydown-ENTER', () => this.start(true));
-    k.on('keydown-N', () => { wipe(); this.saveData = null; this.start(); });
+    k.on('keydown-ENTER', () => this.start());
+    // новая игра стирает прохождение — переспрашиваем
+    k.on('keydown-N', () => {
+      if (this.saveData && !this.sureNew) { this.sureNew = true; this.contTxt.setText('Стереть прохождение и начать заново? N — да · Enter — нет, продолжить').setColor('#ff8a7a'); return; }
+      wipe(); this.saveData = null; this.start();
+    });
     this.refresh();
   }
 
@@ -66,12 +70,13 @@ export class TitleScene extends Phaser.Scene {
     });
   }
 
-  start(continueIfSaved = false) {
+  start() {
     if (this.starting) return; // защита от двойного запуска
     this.starting = true;
     const hero = HERO_IDS[this.sel];
-    let data = continueIfSaved && this.saveData ? this.saveData : defaultSave(hero);
-    if (data.hero !== hero) data = defaultSave(hero);
+    // есть сохранение — продолжаем его за выбранного героя (в игре героев и так меняют на 1/2/3)
+    const data = this.saveData || defaultSave(hero);
+    data.hero = hero;
     save(data);
     audio(this.game).sfx('s_swing_heavy');
     this.cameras.main.fadeOut(600, 0, 0, 0);
