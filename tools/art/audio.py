@@ -852,7 +852,6 @@ def sfx_barrel():
     return wood + ring + goo
 
 
-
 def sfx_avalanche():
     """Лавина: нарастающий низкий гул, потом обвал."""
     L = int(3.4 * SR); t = np.arange(L) / SR
@@ -895,27 +894,6 @@ def theme_joy():
     return tr.render(0.35)
 
 
-def theme_house():
-    """Дом Счастья: крадёмся. Пиццикато ля минор, 96 BPM, сверху — далёкая шкатулка из городского вальса."""
-    tr = Track(96, 16)
-    walk = [["A2", "C3", "E3", "D#3"], ["A2", "E3", "C3", "B2"], ["F2", "A2", "C3", "B2"], ["E2", "G#2", "B2", "D3"]]
-    for bar in range(16):
-        for k, name in enumerate(walk[bar % 4]):
-            tr.note(pluck, bar * 4 + k, 0.5, n(name), 0.75)
-            if k % 2:
-                tr.note(pluck, bar * 4 + k + 0.5, 0.3, n(name) + 12, 0.35)
-        tr.add(bar * 4 + 1.5, hat(0.03), 0.15); tr.add(bar * 4 + 3.5, hat(0.03), 0.15)
-        tr.chord(pad, bar * 4, 4.2, [n("A3"), n("E4")] if bar % 4 < 2 else [n("F3"), n("C4")] if bar % 4 == 2 else [n("E3"), n("B3")], 0.12)
-    far = [(0, "G5", 1), (1, "E5", 1), (2, "G5", 1), (3, "F5", 1), (4, "D5", 1), (5, "B4", 2)]
-    for start in (12, 28, 44):
-        for b, name, d in far:
-            tr.note(_bell, start + b * 0.75, d, n(name) - 1, 0.13)
-    for start in (16, 48):
-        for b, name, d in [(0, "A4", 1.5), (2, "C5", .5), (2.5, "B4", .5), (3, "G#4", 1), (4, "A4", 3), (8, "E5", 1.5), (10, "D5", .5), (10.5, "C5", .5), (11, "B4", 1), (12, "G#4", 3)]:
-            tr.note(flute, start + b, d, n(name), 0.3)
-    return tr.render(0.45)
-
-
 def sfx_laugh():
     """Хохот Инквизитора: пять «ха» с формантой «а», каждое ниже предыдущего."""
     L = int(1.7 * SR); out = np.zeros(L)
@@ -928,20 +906,12 @@ def sfx_laugh():
     return out
 
 
-def sfx_alarm():
-    """Колокольчик тревоги."""
-    L = int(1.1 * SR); out = np.zeros(L)
-    for k in range(7):
-        b = _bell(1480 if k % 2 else 1240, 0.4) * 0.5; i = int(k * 0.1 * SR); out[i:i + len(b)] += b[:L - i]
-    return out
-
-
 def build():
     music = {"m_title": theme_title, "m_forest": theme_forest, "m_battle": theme_battle,
              "m_campfire": theme_campfire, "m_bottles": theme_bottles,
              "m_city": theme_city, "m_boss": theme_boss, "m_bazaar": theme_bazaar, "m_fortress": theme_fortress,
              "m_cellar": theme_cellar, "m_snow": theme_snow, "m_source": theme_source, "m_dawn": theme_dawn,
-             "m_joy": theme_joy, "m_house": theme_house}
+             "m_joy": theme_joy}
     import sys
     only = next((a.split("=", 1)[1].split(",") for a in sys.argv if a.startswith("--only=")), None)
     if only:   # перегенерировать только указанные файлы
@@ -960,7 +930,7 @@ def build():
     sfx.update({"s_crowd": sfx_crowd_loop, "s_door": sfx_door, "s_snow_step": sfx_snow_step, "s_snow_crack": sfx_snow_crack,
                 "s_snow_fall": sfx_snow_fall, "s_wind": sfx_wind_loop, "s_sweep": sfx_sweep, "s_splat": sfx_splat, "s_barrel": sfx_barrel,
                 "s_avalanche": sfx_avalanche, "s_wind_gust": sfx_wind_gust,
-                "s_laugh": sfx_laugh, "s_alarm": sfx_alarm})
+                "s_laugh": sfx_laugh})
     for name, fn in sfx.items():
         if only and name not in only:
             continue

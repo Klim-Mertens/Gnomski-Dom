@@ -14,10 +14,10 @@ const BACKUP_KEY = 'gnomski-dom-save-backup';
 const CHAIN = [
   'bottlesDone', 'seenCity', 'cityIntro', 'crazyDone', 'marishkaDone', 'bazaarDone',
   'seenFortress', 'fortressIntro', 'rotaDone', 'doorKnocked', 'hknightDone',
-  'matsDone', 'hutBuilt', 'cooked', 'hutCrushed', 'truffleGrown', 'truffleTaken', 'truffleShown',
+  'hutPlan', 'matsDone', 'hutBuilt', 'cooked', 'hutCrushed', 'truffleGrown', 'truffleTaken', 'truffleShown',
   'ch5Seen', 'cellarDone', 'snowSeen', 'snowDone',
   'ch7Seen', 'sourceSeen', 'sourceGuards', 'sourceBurned', 'mooseDone', 'sourceDone',
-  'ch8Seen', 'smileDone', 'houseMar', 'houseMuz', 'houseArm', 'houseDone', 'revoltDone', 'inqDone',
+  'ch8Seen', 'inqDone', 'finale',
 ];
 const upTo = (flag) => (flag ? CHAIN.slice(0, CHAIN.indexOf(flag) + 1) : []);
 
@@ -35,8 +35,8 @@ const POINTS = [
   { label: 'Волны Серой Роты', flags: 'seenFortress', scene: 'Fortress', entry: 'city' },
   { label: 'Босс: Рыцарь-Пустой', flags: 'doorKnocked', scene: 'Fortress', entry: 'city', then: (s) => s.startKnight() },
   { group: 'Глава IV. Хижина' },
-  { label: 'Отступление в лес', flags: 'hknightDone', scene: 'Forest', entry: 'retreat' },
-  { label: 'Сбор материалов для хижины', flags: 'hknightDone', scene: 'Forest', entry: 'retreat' },
+  { label: 'Отступление в лес: разговор о ночлеге', flags: 'hknightDone', scene: 'Forest', entry: 'retreat' },
+  { label: 'Сбор материалов для хижины', flags: 'hutPlan', scene: 'Forest', entry: 'retreat' },
   { label: 'Строим хижину', flags: 'matsDone', scene: 'Forest', entry: 'retreat' },
   { label: 'Ужин на костре (мини-игра)', flags: 'hutBuilt', scene: 'Forest', entry: 'retreat' },
   { label: 'Три дерева, медведь и Гриб Кордицепс', flags: 'cooked', scene: 'Forest', entry: 'retreat' },
@@ -46,30 +46,26 @@ const POINTS = [
   { label: 'Подвал: суета на время (с бочкой)', flags: 'ch5Seen', scene: 'City', entry: 'forest', then: (s) => { s.player.setPosition(330, 830); s.openCellar(true); } },
   { group: 'Глава VI. Белое поле' },
   { label: 'Белое поле: связка на верёвке', flags: 'snowSeen', scene: 'Snow', entry: 'forest' },
-  { label: 'После поля: назад в лес', flags: 'snowDone', scene: 'Forest', entry: 'snow' },
   { group: 'Глава VII. Исток Гнили' },
   { label: 'Исток: охрана обоза', flags: 'ch7Seen', scene: 'Source', entry: 'forest' },
   { label: 'Исток: поджечь бочки', flags: 'sourceGuards', scene: 'Source', entry: 'forest' },
   { label: 'Босс: Гнилой Лось', flags: 'sourceBurned', scene: 'Source', entry: 'forest' },
   { label: 'Кордицепс в Исток', flags: 'mooseDone', scene: 'Source', entry: 'forest', then: (s) => s.player.setPosition(480, 330) },
-  { label: 'После Истока: продолжение следует', flags: 'sourceDone', scene: 'Forest', entry: 'snow' },
+  { label: 'После Истока: дорога в город', flags: 'sourceDone', scene: 'Forest', entry: 'snow' },
   { label: 'Карточка итогов', flags: 'sourceDone', scene: 'Ending', entry: 'snow' },
   { group: 'Глава VIII. Инквизитор Счастья' },
-  { label: 'Улыбайся! (город без грусти)', flags: 'ch8Seen', scene: 'Joy', entry: 'forest' },
-  { label: 'Дом Счастья: побег', flags: 'smileDone', scene: 'JoyHouse', entry: 'joy' },
-  { label: 'Дом Счастья: с Маришкой и мужиком', flags: 'houseMuz', scene: 'JoyHouse', entry: 'joy' },
-  { label: 'Дом Счастья: прорыв', flags: 'houseArm', scene: 'JoyHouse', entry: 'joy' },
-  { label: 'Бунт на базаре', flags: 'houseDone', scene: 'Joy', entry: 'house' },
-  { label: 'Босс: Инквизитор Счастья', flags: 'revoltDone', scene: 'Joy', entry: 'house' },
-  { label: 'После Инквизитора', flags: 'inqDone', scene: 'City', entry: 'joy' },
+  { label: 'Площадь: речь и босс', flags: 'ch8Seen', scene: 'Joy', entry: 'forest' },
+  { label: 'Финал: король выходит из замка', flags: 'inqDone', scene: 'Joy', entry: 'start' },
+  { label: 'Живой город после финала', flags: 'finale', scene: 'City', entry: 'joy' },
   { group: 'Заставки глав' },
-  ...['city', 'fortress', 'hut', 'cellar', 'snow', 'source', 'joy'].map((ch) => ({
-    label: `Заставка: ${{ city: 'Остенград', fortress: 'Цитадель', hut: 'Хижина', cellar: 'Подвал мастера', snow: 'Белое поле', source: 'Исток Гнили', joy: 'Инквизитор Счастья' }[ch]}`,
+  ...['city', 'fortress', 'hut', 'cellar', 'snow', 'source', 'joy', 'epilogue'].map((ch) => ({
+    label: `Заставка: ${{ city: 'Остенград', fortress: 'Цитадель', hut: 'Хижина', cellar: 'Подвал мастера', snow: 'Белое поле', source: 'Исток Гнили', joy: 'Инквизитор Счастья', epilogue: 'Эпилог' }[ch]}`,
     chapter: ch,
-    flags: { city: 'bottlesDone', fortress: 'bazaarDone', hut: 'hknightDone', cellar: 'truffleShown', snow: 'cellarDone', source: 'snowDone', joy: 'sourceDone' }[ch],
+    flags: { city: 'bottlesDone', fortress: 'bazaarDone', hut: 'hknightDone', cellar: 'truffleShown', snow: 'cellarDone', source: 'snowDone', joy: 'sourceDone', epilogue: 'finale' }[ch],
     scene: 'Chapter',
-    next: { city: 'City', fortress: 'Fortress', hut: 'Forest', cellar: 'City', snow: 'Snow', source: 'Source', joy: 'Joy' }[ch],
+    next: { city: 'City', fortress: 'Fortress', hut: 'Forest', cellar: 'City', snow: 'Snow', source: 'Source', joy: 'Joy', epilogue: 'Ending' }[ch],
     entry: { city: 'forest', fortress: 'city', hut: 'retreat', cellar: 'forest', snow: 'forest', source: 'forest', joy: 'forest' }[ch],
+    part: ch === 'epilogue' ? 'joy' : undefined,
   })),
 ];
 
@@ -151,7 +147,7 @@ export class DevScene extends Phaser.Scene {
     ['str', 'con', 'dex', 'wil'].forEach((k, i) => { data.bonus[k] = Math.floor(((this.level - 1) * 2 + 3 - i) / 4); });
     upTo(p.flags).forEach((f) => { data.flags[f] = true; });
     if (data.flags.hutCrushed) data.flags.chop = 3;   // три дерева срублены
-    data.loc = { Forest: 'forest', City: 'city', Fortress: 'fortress', Source: 'source', Joy: 'joy', JoyHouse: 'joyhouse' }[p.next || p.scene] || 'forest';
+    data.loc = { Forest: 'forest', City: 'city', Fortress: 'fortress', Source: 'source', Joy: 'joy' }[p.next || p.scene] || 'forest';
     save(data);
     this.registry.set('stinkUntil', 0);
     audio(this.game).sfx('s_click');
@@ -161,7 +157,7 @@ export class DevScene extends Phaser.Scene {
       // действие — когда локация построится и герой появится
       target.events.once('create', () => target.time.delayedCall(300, () => p.then(target)));
     }
-    const payload = p.chapter ? { chapter: p.chapter, next: p.next, entry: p.entry, save: data } : { save: data, entry: p.entry };
+    const payload = p.chapter ? { chapter: p.chapter, next: p.next, entry: p.entry, part: p.part, save: data } : { save: data, entry: p.entry };
     this.scene.start(p.scene, payload);
   }
 

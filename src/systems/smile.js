@@ -23,11 +23,11 @@ export class Smile {
     this.label = txt(scene, 0, 0, '', 8, '#ffe08a', { origin: 0.5, bold: true }).setDepth(9401);
   }
 
-  // drain — во сколько раз быстрее устают щёки (рядом кто-то плачет); active — механика сейчас нужна
-  update(time, dt, { active = true, drain = 1 } = {}) {
+  // active — механика сейчас нужна (идёт бой)
+  update(time, dt, { active = true } = {}) {
     const s = this.s, cramped = time < this.crampUntil;
     this.on = active && this.key.isDown && !cramped && !s.dead && !s.dialogue.active && !s.levelUpOpen && this.v > 0;
-    this.v = Phaser.Math.Clamp(this.v + (this.on ? -DRAIN * drain : REST) * dt, 0, 100);
+    this.v = Phaser.Math.Clamp(this.v + (this.on ? -DRAIN : REST) * dt, 0, 100);
     if (this.on && this.v <= 0) {
       this.on = false; this.crampUntil = time + CRAMP_MS;
       s.sfx('s_trip', { volume: 0.5, rate: 1.6 });

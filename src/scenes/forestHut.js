@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { MATS, PICKUP_LINES, TRIP, BERRIES, HUT_LINES, COOK_LINES, CHOP_LINES, TRUFFLE } from '../data/texts.js';
+import { MATS, GATHER_RULE, PICKUP_LINES, TRIP, BERRIES, HUT_LINES, COOK_LINES, CHOP_LINES, TRUFFLE } from '../data/texts.js';
 import { save } from '../systems/save.js';
 import { txt } from '../systems/ui.js';
 
@@ -17,7 +17,16 @@ export const CHOP_TREES = [
 const TRIP_MS = 26000;
 
 export const HutMixin = {
-  chapter4() { return !!this.saveData.flags.hknightDone; },
+  // хижину затевают только после разговора о ночлеге
+  chapter4() { return !!this.saveData.flags.hutPlan; },
+
+  startHut() {
+    this.saveData.flags.hutPlan = true; save(this.saveData);
+    this.drawHutState();
+    this.buildPickups();
+    this.buildBerries();
+    this.announce(...GATHER_RULE);
+  },
 
   // ---------- МИР ----------
   buildHut() {
@@ -30,16 +39,20 @@ export const HutMixin = {
       const img = this.add.image(t.x, t.y, 'tree2').setOrigin(0.5, 0.98).setDepth(t.y).setTint(0xb8a888).setVisible(!felled);
       const stump = this.add.image(t.x, t.y, 'stump').setOrigin(0.5, 0.8).setDepth(t.y - 1).setVisible(felled);
       const block = felled ? null : this.addBlock(t.x, t.y - 4, 12, 8);
-      const it = felled ? null : this.addInteractable(t.x, t.y, 40, '[E] рубить', '#e0c890', () => this.startChop(i), -110);
-      return { ...t, img, stump, block, it };
+      return { ...t, img, stump, block, it: null };
     });
+    this.armChopTrees();
     this.buildPickups();
     this.buildBerries();
   },
 
-  hutReadyToChop(i) {
+  // «Рубить» появляется у деревьев только после ужина, когда понадобились дрова
+  armChopTrees() {
     const f = this.saveData.flags;
-    return this.chapter4() && f.cooked && !f.hutCrushed && (f.chop || 0) === i;
+    if (!f.cooked || f.hutCrushed) return;
+    this.chopTrees.forEach((t, i) => {
+      if (!t.it && (f.chop || 0) <= i) t.it = this.addInteractable(t.x, t.y, 40, '[E] рубить', '#e0c890', () => this.startChop(i), -110);
+    });
   },
 
   drawHutState() {
@@ -50,7 +63,10 @@ export const HutMixin = {
     const add = (o) => { this.hutLayer.push(o); return o; };
     if (!this.chapter4()) return;
     if (f.hutCrushed && !f.truffleGrown && !this.busy) f.truffleGrown = true;   // вышли посреди сцены — гриб уже вырос
-    if (!f.hutBuilt) {
+    if (f.finale) {   // после эпилога хижину построили заново
+      add(this.add.image(HUT.x, HUT.y, 'hut').setOrigin(0.5, 0.92).setDepth(HUT.y));
+      this.hutIt = this.addInteractable(HUT.x, HUT.y, 50, '[E] хижина', '#e0c890', () => this.dialogue.show(this.hero.name, HUT_LINES.second), -86);
+    } else if (!f.hutBuilt) {
       // пустая поляна: колышки и сложенные в кучу материалы
       add(this.add.image(HUT.x, HUT.y, 'hut_site').setOrigin(0.5, 0.9).setDepth(HUT.y - 30));
       this.hutIt = this.addInteractable(HUT.x, HUT.y - 10, 46, '[E] поляна для хижины', '#e0c890', () => this.tryBuild(), -40);
@@ -362,6 +378,7 @@ export const HutMixin = {
 
   // Пьяный куст у тропы: съел ягод — управление наоборот, камера качается
   buildBerries() {
+    if (!this.chapter4()) return;
     const B = { x: 520, y: 470 };
     if (!this.textures.exists('berry_bush')) {
       const g = this.add.graphics();
@@ -435,14 +452,13 @@ export const HutMixin = {
     const mood = data.score >= 5 ? 'good' : data.score >= 3 ? 'mid' : 'bad';
     this.recalc(true);
     save(this.saveData);
+    this.armChopTrees();
     this.playScript([...COOK_LINES.after[mood], ['hero', `Опыт +${xp}. Сытый отряд — живой отряд.`], ...COOK_LINES.wood], () => this.gainXp(xp));
   },
 
   // ---------- РУБКА ----------
   startChop(i) {
     const f = this.saveData.flags;
-    if (!this.chapter4() || f.hutCrushed) return this.dialogue.show(this.hero.name, ['Сухое дерево. Пусть стоит.']);
-    if (!f.hutBuilt || !f.cooked) return this.dialogue.show(this.hero.name, ['Сухое дерево. Сгодится на дрова, но сначала — крыша и ужин.']);
     if ((f.chop || 0) !== i) return this.dialogue.show(this.hero.name, ['Начни с того, что ближе к костру. Порядок нужен даже в лесу.']);
     this.busy = true;
     this.player.setVelocity(0);

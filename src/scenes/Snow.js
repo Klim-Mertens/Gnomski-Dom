@@ -636,7 +636,9 @@ export class SnowScene extends Phaser.Scene {
   finish() {
     this.done = true;
     const first = !this.saveData.flags.snowDone;
-    this.saveData.flags.snowDone = true;
+    // родник сразу за полем: дальше — глава VII, без возвращения в лес
+    Object.assign(this.saveData.flags, { snowDone: true, ch7Seen: true });
+    this.saveData.loc = 'source';
     const secs = Math.round((this.time.now - this.stats.t0) / 1000);
     const xp = first ? Math.max(40, 170 - this.stats.falls * 5 - this.stats.wipes * 20) : 0;
     save(this.saveData);
@@ -647,7 +649,7 @@ export class SnowScene extends Phaser.Scene {
       this.note(t, '#e8f0ff', 4000);
       this.time.delayedCall(3500, () => {
         this.cameras.main.fadeOut(1200, 0, 0, 0);
-        this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start('Forest', { save: this.saveData, entry: 'snow', xp }));
+        this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start('Chapter', { chapter: 'source', next: 'Source', save: this.saveData, entry: 'snow', xp }));
       });
     }));
   }
