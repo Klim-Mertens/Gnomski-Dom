@@ -37,11 +37,11 @@ export const ENEMY_TYPES = {
     combo2: [['spin'], ['wave', 'slash'], ['leap', 'slam'], ['charge', 'charge', 'slam'], ['slash', 'slash', 'spin']],
     combo3: [['spin', 'spin'], ['wave', 'wave', 'wave'], ['charge', 'leap', 'slam'], ['leap', 'spin'], ['slash', 'slash', 'thrust', 'spin']] },
   // Босс главы VII. Удары gore/stomp/rotcall — в Source.js (customStrike), antler — обычный взмах рогами.
+  // Фазы у него свои, под каждого героя (Source.js, MOOSE_PHASES). hurtW — полуширина туши: по ней легче попасть.
   moose: { hp: 1100, dmg: 16, speed: 54, xp: 340, reach: 84, windup: [560, 860], chainGap: 420, body: [96, 18, -8, 60], smear: 0x8ae060,
-    poise: true, boss: true, windFrame: 3, hitR: 64, name: 'Гнилой Лось', gapMoves: [['gore']], rage: ['Лось звереет', 'ЛОСЬ В ЯРОСТИ'],
-    combo: [['stomp'], ['gore'], ['antler', 'antler'], ['antler', 'stomp']],
-    combo2: [['rotcall'], ['gore', 'gore'], ['antler', 'gore'], ['stomp', 'antler']],
-    combo3: [['gore', 'gore', 'stomp'], ['stomp', 'stomp'], ['rotcall', 'gore'], ['antler', 'antler', 'stomp'], ['gore', 'antler', 'gore']] },
+    poise: true, boss: true, windFrame: 3, hitR: 64, hurtW: 30, name: 'Гнилой Лось', gapMoves: [['gore']],
+    combo: [['stomp'], ['antler', 'antler'], ['antler', 'stomp']],
+    combo2: [['rotcall'], ['gore', 'gore'], ['gore', 'stomp'], ['rotcall', 'gore'], ['stomp', 'stomp']] },
 };
 // урон врагов растёт с уровнем отряда: в начале бьют несильно
 const enemyDmgMul = (lvl) => Math.min(1.3, 0.6 + 0.08 * (lvl - 1));
@@ -635,7 +635,8 @@ export class FieldScene extends Phaser.Scene {
     };
     let hitAny = false;
     this.enemies.getChildren().slice().forEach((e) => {
-      if (inArc(e.x, e.y - 20)) {
+      const bw = e.T.hurtW || 0;
+      if (inArc(e.x, e.y - 20) || (bw && (inArc(e.x - bw, e.y - 20) || inArc(e.x + bw, e.y - 20)))) {
         hitAny = true;
         this.hitEnemy(e, dmg * Phaser.Math.FloatBetween(0.85, 1.15), ang, heavy || !!w.stun, false, w.stun);
       }
@@ -665,7 +666,7 @@ export class FieldScene extends Phaser.Scene {
         hit.add(cur);
         const a = Phaser.Math.Angle.Between(from.x, from.y, cur.x, cur.y);
         from = { x: cur.x, y: cur.y - 22 };
-        this.hitEnemy(cur, dmg, a, heavy, owner !== 'player');
+        this.hitEnemy(cur, dmg, a, heavy, owner !== 'player', 0, 'magic');
         if (owner === 'player') this.addBurn(cur, 1);
         let next = null, nb = 100;
         this.enemies.getChildren().forEach((e) => {
@@ -748,14 +749,14 @@ export class FieldScene extends Phaser.Scene {
         }
         continue;
       }
-      if (pr.owner === 'player' && this.onSwing((tx, ty) => Phaser.Math.Distance.Between(pr.x, pr.y, tx, ty) < 16, pr.ang, pr.heavy)) {
+      if (pr.owner === 'player' && this.onSwing((tx, ty) => Phaser.Math.Distance.Between(pr.x, pr.y, tx, ty) < 16, pr.ang, pr.heavy, pr.tex === 'arrow' ? 'arrow' : 'magic')) {
         this.endProjectile(pr); continue;
       }
       for (const e of this.enemies.getChildren()) {
-        if (pr.hit.has(e) || Phaser.Math.Distance.Between(pr.x, pr.y, e.x, e.y - 22) > 14) continue;
+        if (pr.hit.has(e) || Phaser.Math.Distance.Between(pr.x, pr.y, e.x, e.y - 22) > 14 + (e.T.hurtW || 0) * 0.8) continue;
         pr.hit.add(e);
         if (pr.aoe) { this.endProjectile(pr); break; }
-        this.hitEnemy(e, pr.dmg, pr.ang, pr.heavy, pr.owner === 'companion');
+        this.hitEnemy(e, pr.dmg, pr.ang, pr.heavy, pr.owner === 'companion', 0, pr.tex === 'arrow' ? 'arrow' : 'magic');
         if (pr.burn) this.addBurn(e, pr.burn);
         if (--pr.pierce <= 0) { this.endProjectile(pr); break; }
       }
@@ -775,7 +776,7 @@ export class FieldScene extends Phaser.Scene {
       this.enemies.getChildren().slice().forEach((e) => {
         const d = Phaser.Math.Distance.Between(pr.x, pr.y, e.x, e.y - 22);
         if (d < pr.aoe) {
-          this.hitEnemy(e, pr.dmg * (d < pr.aoe / 2 ? 1 : 0.6), Phaser.Math.Angle.Between(pr.x, pr.y, e.x, e.y), pr.heavy, pr.owner === 'companion');
+          this.hitEnemy(e, pr.dmg * (d < pr.aoe / 2 ? 1 : 0.6), Phaser.Math.Angle.Between(pr.x, pr.y, e.x, e.y), pr.heavy, pr.owner === 'companion', 0, 'magic');
           if (pr.burn) this.addBurn(e, pr.burn);
         }
       });
@@ -890,8 +891,22 @@ export class FieldScene extends Phaser.Scene {
   }
 
   // ---------- УРОН ----------
-  hitEnemy(e, dmg, ang, heavy, byCompanion = false, stun = 0) {
+  // Множитель урона по врагу: kind — melee | arrow | magic. Локация может сделать босса стойким к чему-то.
+  hitMul() { return 1; }
+
+  hitEnemy(e, dmg, ang, heavy, byCompanion = false, stun = 0, kind = 'melee') {
     if (!e.active || e.hp <= 0) return;
+    const mul = this.hitMul(e, kind);
+    if (mul < 0.5) {   // почти не берёт: искры и звон вместо крови
+      this.sparks.explode(8, e.x - Math.cos(ang) * 20, e.y - 30);
+      this.sfx('s_metal', { volume: 0.45, rate: 1.3 });
+      this.onResist?.(e, kind);
+      e.hp -= dmg * mul;
+      if (mul > 0) this.floatText(e.x, e.y - 58, Math.max(1, Math.round(dmg * mul)).toString(), '#8a90a0', 8);
+      if (e.hp <= 0) this.killEnemy(e, ang);
+      return;
+    }
+    dmg *= mul;
     // Солдат закрывается щитом от обычных ударов спереди. Сильный удар и молот пробивают.
     const facingHit = (Math.cos(ang) > 0) === e.flipX;
     if (e.T.guard && !heavy && facingHit && e.state !== 'stagger' && Math.random() < e.T.guard) {
@@ -903,7 +918,7 @@ export class FieldScene extends Phaser.Scene {
       return;
     }
     // Во время замаха обычный удар не сбивает «стойких» врагов
-    const keepsAttack = (e.T.poise && !heavy && e.state === 'windup') || (e.T.boss && (!heavy || e.state === 'windup' || Math.random() < 0.6));
+    const keepsAttack = e.rooted || (e.T.poise && !heavy && e.state === 'windup') || (e.T.boss && (!heavy || e.state === 'windup' || Math.random() < 0.6));
     e.hp -= dmg;
     e.setTintFill(0xffffff);
     this.time.delayedCall(70, () => e.active && e.clearTint());
@@ -951,10 +966,10 @@ export class FieldScene extends Phaser.Scene {
       b.label.setText(`×${b.n}`).setPosition(e.x, e.y - 66).setDepth(9000);
       if (time > b.tick) {
         b.tick = time + 500;
-        const dmg = b.dps * b.n * 0.5;
+        const dmg = b.dps * b.n * 0.5 * this.hitMul(e, 'magic');
         e.hp -= dmg;
         e.setTint(0xffa060); this.time.delayedCall(90, () => e.active && e.clearTint());
-        this.floatText(e.x - 8, e.y - 52, Math.max(1, Math.round(dmg)).toString(), '#ff9a40', 8);
+        if (dmg > 0) this.floatText(e.x - 8, e.y - 52, Math.max(1, Math.round(dmg)).toString(), '#ff9a40', 8);
         if (e.hp <= 0) { this.clearBurn(e); this.killEnemy(e, 0); continue; }
       }
       if (time > b.decay) { b.n--; b.decay = time + 1300; if (b.n <= 0) this.clearBurn(e); }
