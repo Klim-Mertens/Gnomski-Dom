@@ -57,7 +57,9 @@ export class Dialogue {
     this.hide();
   }
 
-  show(name, lines, onDone) {
+  // slow — реплику можно закрыть, только когда прошло время на чтение (сцены с Регентом)
+  show(name, lines, onDone, slow = false) {
+    this.slow = slow;
     this.lines = lines; this.i = 0; this.onDone = onDone; this.active = true;
     this.box.setVisible(true); this.name.setVisible(true).setText(name);
     this.body.setVisible(true); this.hint.setVisible(true);
@@ -80,6 +82,10 @@ export class Dialogue {
   typeLine() {
     const full = this.lines[this.i];
     this.typing = true; this.shown = 0;
+    this.readyAt = this.slow ? this.scene.time.now + 1500 + full.length * 50 : 0;
+    this.hint.setVisible(!this.slow);
+    this.hintTimer?.remove();
+    if (this.slow) this.hintTimer = this.scene.time.delayedCall(1500 + full.length * 50, () => this.active && this.hint.setVisible(true));
     this.timer?.remove();
     this.timer = this.scene.time.addEvent({
       delay: 22, repeat: full.length - 1,
@@ -97,6 +103,7 @@ export class Dialogue {
     if (this.typing) { // первое нажатие дописывает строку сразу
       this.timer.remove(); this.typing = false; this.body.setText(this.lines[this.i]); return;
     }
+    if (this.scene.time.now < this.readyAt) return;
     this.i++;
     if (this.i >= this.lines.length) { this.hide(); this.onDone?.(); }
     else this.typeLine();

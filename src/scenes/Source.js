@@ -215,13 +215,6 @@ export class SourceScene extends FieldScene {
     this.crumble.push({ obj: fire }, { obj: smoke }, { obj: light });
   }
 
-  announce(big, small) {
-    const sw = this.scale.width;
-    const t1 = txt(this, sw / 2, 70, big, 14, '#e0b040', { origin: 0.5, pixel: true, strokeThickness: 4 }).setScrollFactor(0).setDepth(9800).setAlpha(0);
-    const t2 = txt(this, sw / 2, 92, small, 10, '#e8dccc', { origin: 0.5, strokeThickness: 3 }).setScrollFactor(0).setDepth(9800).setAlpha(0);
-    this.tweens.add({ targets: [t1, t2], alpha: 1, duration: 400, hold: 2600, yoyo: true, onComplete: () => { t1.destroy(); t2.destroy(); } });
-  }
-
   // ---------- ГНИЛОЙ ЛОСЬ ----------
   startMoose() {
     if (this.bossFight || this.saveData.flags.mooseDone) return;

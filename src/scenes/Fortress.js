@@ -1,7 +1,6 @@
 import Phaser from 'phaser';
 import { FORTRESS_DOOR, KNIGHT_SCENE } from '../data/texts.js';
 import { save } from '../systems/save.js';
-import { txt } from '../systems/ui.js';
 import { FieldScene } from './Field.js';
 
 // Цитадель Регента: вид под углом (изометрия), фиолетовая ночь, факелы у дверей.
@@ -51,13 +50,6 @@ export class FortressScene extends FieldScene {
     // Вся Рота перебита — задание выполнено
     f.rotaDone = true; save(this.saveData);
     this.announce('Рота перебита', 'Теперь — дверь донжона.');
-  }
-
-  announce(big, small) {
-    const W = this.scale.width;
-    const t1 = txt(this, W / 2, 70, big, 14, '#e0b040', { origin: 0.5, pixel: true, strokeThickness: 4 }).setScrollFactor(0).setDepth(9800).setAlpha(0);
-    const t2 = txt(this, W / 2, 92, small, 10, '#e8dccc', { origin: 0.5, strokeThickness: 3 }).setScrollFactor(0).setDepth(9800).setAlpha(0);
-    this.tweens.add({ targets: [t1, t2], alpha: 1, duration: 400, hold: 2600, yoyo: true, onComplete: () => { t1.destroy(); t2.destroy(); } });
   }
 
   onEnter() {
@@ -188,8 +180,8 @@ export class FortressScene extends FieldScene {
         this.showBossBar(e);
         this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
         e.state = 'chase'; e.target = this.player;
-      }));
-    }));
+      }, true));
+    }, true));
   }
 
   // Босс вышибает дверь — и во дворе рушится всё, что мешало: жаровни, обломки. Теперь можно свободно уворачиваться.
@@ -222,7 +214,7 @@ export class FortressScene extends FieldScene {
       this.sfx('s_door', { volume: 1, rate: 0.6 });
       this.cameras.main.shake(400, 0.008);
       this.leaveTo('Chapter', { chapter: 'hut', next: 'Forest', entry: 'retreat' });
-    }));
+    }, true));
   }
 
   buildAtmosphere() {
