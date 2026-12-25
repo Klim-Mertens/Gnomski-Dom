@@ -28,7 +28,7 @@ export function defaultSave(hero) {
       // глава IV, часть 2: хижина
       matsDone: false, hutBuilt: false, cooked: false, hutCrushed: false, truffleGrown: false, truffleTaken: false, truffleShown: false, tripped: false,
     },
-    stats: { time: 0, kills: 0, deaths: 0 },   // для карточки итогов
+    stats: { time: 0, kills: 0, deaths: 0, valder: 0, edrik: 0, yarka: 0 },   // для карточки итогов; у героев — сколько за них играли, мс
     trust: { valder: 0, edrik: 0, yarka: 0 },
   };
 }

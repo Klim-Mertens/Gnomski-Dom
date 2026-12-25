@@ -52,6 +52,7 @@ const POINTS = [
   { label: 'Босс: Гнилой Лось', flags: 'sourceBurned', scene: 'Source', entry: 'forest' },
   { label: 'Кордицепс в Исток', flags: 'mooseDone', scene: 'Source', entry: 'forest', then: (s) => s.player.setPosition(480, 330) },
   { label: 'После Истока: продолжение следует', flags: 'sourceDone', scene: 'Forest', entry: 'snow' },
+  { label: 'Карточка итогов', flags: 'sourceDone', scene: 'Ending', entry: 'snow' },
   { group: 'Заставки глав' },
   ...['city', 'fortress', 'hut', 'cellar', 'snow', 'source'].map((ch) => ({
     label: `Заставка: ${{ city: 'Остенград', fortress: 'Цитадель', hut: 'Хижина', cellar: 'Подвал мастера', snow: 'Белое поле', source: 'Исток Гнили' }[ch]}`,
