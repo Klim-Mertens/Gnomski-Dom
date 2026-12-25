@@ -3,6 +3,7 @@ import { HEROES, HERO_IDS, WEAPONS, weaponsOf, derive, xpForLevel, MAX_LEVEL } f
 import { PHRASES, BARKS } from '../data/texts.js';
 import { WORLD } from '../gfx/palette.js';
 import { txt, Dialogue } from '../systems/ui.js';
+import { Tutor } from '../systems/tutor.js';
 import { save } from '../systems/save.js';
 import { audio } from '../systems/audio.js';
 import { originY, frameOf } from '../data/spriteFrames.js';
@@ -23,6 +24,11 @@ export const RANGE_K = 1.6;     // персонажи крупные — дал�
 export const ENEMY_TYPES = {
   hollow: { hp: 60, dmg: 6, speed: 38, xp: 18, reach: 34, windup: [420, 760], chainGap: 280, body: [18, 10, 31, 66], smear: 0x40e0c0,
     combo: [['swipe', 'swipe'], ['swipe', 'lunge'], ['swipe', 'swipe', 'swipe']] },
+  // Мини-босс леса (forestEvents.js): огромный Пустой. skin — чей спрайт использует.
+  lumber: { hp: 330, dmg: 11, speed: 40, xp: 80, reach: 58, windup: [560, 860], chainGap: 440, body: [26, 12, 27, 64], smear: 0xe0c890, skin: 'hollow',
+    poise: true, boss: true, hurtW: 14, name: 'Старый Лесоруб', rage: ['Лесоруб замахивается шире', 'ЛЕСОРУБ ОЗВЕРЕЛ'], gapMoves: [['charge']],
+    combo: [['slam'], ['swipe', 'swipe'], ['swipe', 'slam']], combo2: [['charge', 'slam'], ['slam', 'slam']],
+    combo3: [['charge', 'slam'], ['swipe', 'swipe', 'slam'], ['spin'], ['slam', 'slam']] },
   wolf: { hp: 34, dmg: 5, speed: 85, xp: 12, reach: 100, windup: [300, 560], chainGap: 420, body: [30, 10, 25, 66], circle: true,
     combo: [['lunge'], ['lunge', 'lunge']] },
   soldier: { hp: 84, dmg: 8, speed: 44, xp: 28, reach: 42, windup: [380, 660], chainGap: 300, body: [18, 10, 31, 66], smear: 0xc8c8e0,
@@ -43,8 +49,8 @@ export const ENEMY_TYPES = {
     combo: [['stomp'], ['antler', 'antler'], ['antler', 'stomp']],
     combo2: [['rotcall'], ['gore', 'gore'], ['gore', 'stomp'], ['rotcall', 'gore'], ['stomp', 'stomp']] },
 };
-// урон врагов растёт с уровнем отряда: в начале бьют несильно
-const enemyDmgMul = (lvl) => Math.min(1.3, 0.6 + 0.08 * (lvl - 1));
+// урон врагов растёт с уровнем отряда
+const enemyDmgMul = (lvl) => Phaser.Math.Clamp(0.6 + 0.08 * (lvl - 1), 0.85, 1.3);
 
 const barksSaid = {};   // последние реплики каждого спутника (общие на все локации)
 
@@ -60,6 +66,7 @@ export class FieldScene extends Phaser.Scene {
     // объект сцены живёт между заходами: сбрасываем всё, что могло остаться от прерванной сцены
     this.busy = false; this.cinematic = false; this.blocking = false; this.charge = null;
     this.chopActive = false; this.recUi = null; this.bossFight = false; this.boss = null; this.bossBar = null; this.bossRef = null;
+    this.swings = 0; this.mapOpened = false;   // для подсказок обучения
     this.drunkUntil = 0; this.guardBrokenUntil = 0; this.levelUpClosedAt = 0; this.weaponsSeen = data.save.level;
   }
 
@@ -97,6 +104,7 @@ export class FieldScene extends Phaser.Scene {
   openMap() {
     if (this.dead || this.levelUpOpen || this.dialogue.active || this.leaving) return;
     this.player.setVelocity(0);
+    this.mapOpened = true;
     this.scene.pause();
     this.scene.pause('Hud');
     this.scene.launch('Map', { field: this.scene.key });
@@ -119,6 +127,7 @@ export class FieldScene extends Phaser.Scene {
     this.vignette = this.add.image(0, 0, 'vignette').setOrigin(0).setScrollFactor(0).setDepth(7000);
 
     this.dialogue = new Dialogue(this);
+    this.tutor = new Tutor(this);
     this.recalc(true);
     this.saveData.loc = this.scene.key.toLowerCase();
     save(this.saveData);
@@ -321,7 +330,7 @@ export class FieldScene extends Phaser.Scene {
 
   spawnEnemy(type, x, y) {
     const T = ENEMY_TYPES[type];
-    const e = this.makeActor(type, x, y, T.body);
+    const e = this.makeActor(T.skin || type, x, y, T.body);
     this.enemies.add(e);
     e.T = T; e.type = type; e.hp = T.hp + this.saveData.level * 5; e.maxHp = e.hp; e.state = 'idle'; e.until = 0; e.comboQ = [];
     e.dmg = T.dmg * enemyDmgMul(this.saveData.level);   // враг может ответить на блок раньше, чем начнёт свою серию
@@ -415,6 +424,8 @@ export class FieldScene extends Phaser.Scene {
   // ---------- ЦИКЛ ----------
   update(time, delta) {
     this.updateWorld(time, delta);
+    this.saveData.stats.time += Math.min(delta, 100);
+    if (!this.dead && !this.leaving) this.tutor.update(delta);
     if (this.dead || this.levelUpOpen || this.leaving) return;
     const dt = delta / 1000;
     this.updatePlayer(time, dt);
@@ -619,6 +630,7 @@ export class FieldScene extends Phaser.Scene {
     const cost = w.cost * (heavy ? 1.6 : 1);
     if (st.stamina < cost) { this.events.emit('noStamina'); return; }
     st.stamina -= cost;
+    this.swings++;
     this.nextAttack = now + w.cooldown * (heavy ? 1.25 : 1);
     this.combo = ((this.combo || 0) + 1) % 2;
 
@@ -934,6 +946,9 @@ export class FieldScene extends Phaser.Scene {
   // Множитель урона по врагу: kind — melee | arrow | magic. Локация может сделать босса стойким к чему-то.
   hitMul() { return 1; }
 
+  // вернуть врагу его обычный цвет после вспышки
+  untint(e) { if (e.baseTint) e.setTint(e.baseTint); else e.clearTint(); }
+
   hitEnemy(e, dmg, ang, heavy, byCompanion = false, stun = 0, kind = 'melee') {
     if (!e.active || e.hp <= 0) return;
     const mul = this.hitMul(e, kind);
@@ -961,7 +976,7 @@ export class FieldScene extends Phaser.Scene {
     const keepsAttack = e.rooted || (e.T.poise && !heavy && e.state === 'windup') || (e.T.boss && (!heavy || e.state === 'windup' || Math.random() < 0.6));
     e.hp -= dmg;
     e.setTintFill(0xffffff);
-    this.time.delayedCall(70, () => e.active && e.clearTint());
+    this.time.delayedCall(70, () => e.active && this.untint(e));
     if (!keepsAttack) {
       const kb = e.T.boss ? 40 : heavy ? 230 : 110;
       e.setVelocity(Math.cos(ang) * kb, Math.sin(ang) * kb);
@@ -1008,7 +1023,7 @@ export class FieldScene extends Phaser.Scene {
         b.tick = time + 500;
         const dmg = b.dps * b.n * 0.5 * this.hitMul(e, 'magic');
         e.hp -= dmg;
-        e.setTint(0xffa060); this.time.delayedCall(90, () => e.active && e.clearTint());
+        e.setTint(0xffa060); this.time.delayedCall(90, () => e.active && this.untint(e));
         if (dmg > 0) this.floatText(e.x - 8, e.y - 52, Math.max(1, Math.round(dmg)).toString(), '#ff9a40', 8);
         if (e.hp <= 0) { this.clearBurn(e); this.killEnemy(e, 0); continue; }
       }
@@ -1082,6 +1097,7 @@ export class FieldScene extends Phaser.Scene {
     }
 
     this.gainXp(e.T.xp);
+    this.saveData.stats.kills++;
     const killed = e;
     e.destroy();
     this.onKill?.(killed);
@@ -1263,7 +1279,7 @@ export class FieldScene extends Phaser.Scene {
         }
         case 'windup':
           if (time > e.until) {
-            e.clearTint();
+            this.untint(e);
             const tg = e.target;
             if (!tg?.active || (tg.down)) { e.state = 'idle'; e.comboQ = []; break; }
             this.enemyStrike(e, tg, e.comboQ.shift() || 'swipe', time, targets);
@@ -1301,9 +1317,9 @@ export class FieldScene extends Phaser.Scene {
   telegraph(e, time, ms, meta) {
     e.state = 'windup'; e.until = time + ms; e.setVelocity(0);
     e.anims.stop();
-    e.setFrame(meta[e.type].attack[0] + (e.T.windFrame || 0));
+    e.setFrame(meta[e.T.skin || e.type].attack[0] + (e.T.windFrame || 0));
     // тёмного босса красный оттенок превращает в бурое пятно — ему короткая белая вспышка вместо подсветки
-    if (e.T.boss) { e.setTintFill(0xffffff); this.time.delayedCall(60, () => e.active && e.clearTint()); } else e.setTint(0xff8080);
+    if (e.T.boss) { e.setTintFill(0xffffff); this.time.delayedCall(60, () => e.active && this.untint(e)); } else e.setTint(0xff8080);
     if (e.target) e.setFlipX(e.target.x < e.x);
   }
 
@@ -1585,6 +1601,7 @@ export class FieldScene extends Phaser.Scene {
   // ---------- СМЕРТЬ ----------
   die() {
     this.dead = true;
+    this.saveData.stats.deaths++; save(this.saveData);
     this.physics.world.pause();
     this.player.setVelocity(0);
     this.oneShot(this.player, 'dead', { lock: 1e12 });

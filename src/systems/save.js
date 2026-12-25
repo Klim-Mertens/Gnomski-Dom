@@ -18,6 +18,9 @@ export function defaultSave(hero) {
     // все сюжетные флаги должны быть перечислены здесь: при загрузке остальные отбрасываются
     flags: {
       forestIntro: false,
+      // подсказки обучения (systems/tutor.js) и дорожные события (forestEvents.js, cityEvents.js)
+      tutMove: false, tutGuard: false, tutHit: false, tutHero: false, tutMap: false, tutRage: false,
+      evBodies: false, evLumber: false, evWolves: false, evThief: false, evPatrol: false,
       bottlesDone: false, seenCity: false, cityIntro: false, bazaarDone: false, seenFortress: false, fortressIntro: false,
       crazyDone: false, marishkaDone: false, rotaDone: false, doorKnocked: false, hknightDone: false,
       ch5Seen: false, cellarDone: false, snowSeen: false, snowDone: false,
@@ -25,6 +28,7 @@ export function defaultSave(hero) {
       // глава IV, часть 2: хижина
       matsDone: false, hutBuilt: false, cooked: false, hutCrushed: false, truffleGrown: false, truffleTaken: false, truffleShown: false, tripped: false,
     },
+    stats: { time: 0, kills: 0, deaths: 0 },   // для карточки итогов
     trust: { valder: 0, edrik: 0, yarka: 0 },
   };
 }
@@ -49,6 +53,7 @@ export function validate(raw) {
   s.weapons = {};
   for (const h of HERO_IDS) { const w = raw.weapons?.[h]; if (typeof w === 'string' && Object.hasOwn(WEAPONS, w) && WEAPONS[w].hero === h) s.weapons[h] = w; }
   s.loc = ['forest', 'city', 'fortress', 'source'].includes(raw.loc) ? raw.loc : 'forest';
+  for (const k of Object.keys(s.stats)) { const v = raw.stats?.[k]; if (Number.isFinite(v)) s.stats[k] = Math.min(1e9, Math.max(0, Math.round(v))); }
   for (const k of Object.keys(s.trust)) s.trust[k] = clampInt(raw.trust?.[k], 0, 100, 0);
   return s;
 }

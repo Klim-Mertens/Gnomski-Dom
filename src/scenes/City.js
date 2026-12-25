@@ -5,6 +5,7 @@ import {
 } from '../data/texts.js';
 import { save } from '../systems/save.js';
 import { FieldScene } from './Field.js';
+import { CityEventsMixin } from './cityEvents.js';
 
 // Ночной Остенград: вид сверху, фонари, горящие окна, базар на площади, замок на холме.
 const WARM = 0xffb860;
@@ -37,6 +38,7 @@ export class CityScene extends FieldScene {
   respawnPoint() { const [x, y] = this.L.well; return { x: x + 40, y: y + 40 }; }
 
   onRespawn() {
+    this.resetPatrol();
     this.dialogue.show(this.hero.name, ['Очнулся у колодца. Кто-то оттащил. Даже карманы не обчистили — нечего было.']);
   }
 
@@ -172,6 +174,7 @@ export class CityScene extends FieldScene {
     this.addExit(0, L.cross[0] - 50, 14, 100, () => this.leaveTo('Forest', { entry: 'city' }));
     this.addInteractable(40, L.cross[0], 60, '← Лес Хмарь', '#a8e0a0', () => {}, -50);
     this.addExit(c.x - 24, c.y - 14, 48, 16, () => this.toFortress());
+    this.buildEvents();
   }
 
   toFortress() {
@@ -209,6 +212,7 @@ export class CityScene extends FieldScene {
     this.addNpc('guard', c.x - 44, c.y + 26);
     this.addNpc('guard', c.x + 44, c.y + 26, { flip: true });
     this.addInteractable(c.x - 44, c.y + 26, 44, '[E] стражник', '#9ab0d8', () => this.dialogue.show(GUARD.name, GUARD.talk), -76);
+    this.spawnStreetLife();
     // Мастер Гурьян — после возвращения из цитадели
     if (this.saveData.flags.truffleShown) {
       this.master = this.addNpc('merchant', MASTER_POS.x, MASTER_POS.y);
@@ -224,6 +228,7 @@ export class CityScene extends FieldScene {
 
   // Мужика можно ударить — он только рад
   onSwing(inArc) {
+    if (this.hitThief(inArc)) return true;
     const c = this.crazy;
     if (!c || c.npc.down || !inArc(c.x, c.y - 20)) return false;
     c.npc.down = true;
@@ -338,6 +343,7 @@ export class CityScene extends FieldScene {
       else { n.setVelocity(0); n.setFlipX(p.x < n.x); this.loco(n, false); }
     });
 
+    this.updateEvents(time);
     this.bazaarWalk(time);
   }
 
@@ -363,3 +369,5 @@ export class CityScene extends FieldScene {
     this.ambientSay(y, 'Может, хватит уже ходить по базару?', '#f0f4ff', 2800);
   }
 }
+
+Object.assign(CityScene.prototype, CityEventsMixin);

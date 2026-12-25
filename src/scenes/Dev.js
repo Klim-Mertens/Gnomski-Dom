@@ -25,9 +25,11 @@ const POINTS = [
   { group: 'Глава I. Лес Хмарь' },
   { label: 'Начало: разговор у костра', flags: null, scene: 'Forest', entry: 'start' },
   { label: 'Отшельник и бутылки (мини-игра)', flags: null, scene: 'Forest', entry: 'dev', then: (s) => s.talkHermit() },
+  { label: 'Засада и Старый Лесоруб', flags: null, scene: 'Forest', entry: 'dev', then: (s) => s.player.setPosition(960, 730) },
   { group: 'Глава II. Остенград' },
   { label: 'Первый вход в город', flags: 'seenCity', scene: 'City', entry: 'forest' },
   { label: 'Базар: мужик и Маришка', flags: 'cityIntro', scene: 'City', entry: 'forest', then: (s) => s.player.setPosition(s.L.plaza[0] + 150, s.L.plaza[1] + 40) },
+  { label: 'Патруль у замка', flags: 'bazaarDone', scene: 'City', entry: 'forest', then: (s) => s.player.setPosition(800, 470) },
   { group: 'Глава III. Цитадель' },
   { label: 'Волны Серой Роты', flags: 'seenFortress', scene: 'Fortress', entry: 'city' },
   { label: 'Босс: Рыцарь-Пустой', flags: 'doorKnocked', scene: 'Fortress', entry: 'city', then: (s) => s.startKnight() },
@@ -80,7 +82,7 @@ export class DevScene extends Phaser.Scene {
 
     // Пункты — в две колонки
     this.items = [];
-    const colX = [16, W / 2 + 6], top = 40, rowH = 11.2;
+    const colX = [16, W / 2 + 6], top = 40, rowH = 10.6;
     // вторая колонка начинается с главы V, чтобы главы не разрывались
     const perCol = POINTS.findIndex((q) => q.group?.startsWith('Глава V.'));
     POINTS.forEach((p, i) => {
