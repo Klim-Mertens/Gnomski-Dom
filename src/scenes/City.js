@@ -1,3 +1,4 @@
+import { audio } from '../systems/audio.js';
 import Phaser from 'phaser';
 import {
   MERCHANT_SHOUTS, MERCHANT_TALK, BAZAAR_WALK, MARISHKA, CRAZY, GUARD, WELL_LINES, MASTER, CELLAR,
@@ -289,7 +290,7 @@ export class CityScene extends FieldScene {
     if (this.dead || this.leaving) return;
     const p = this.player, [px, py] = this.L.plaza;
     const d = Phaser.Math.Distance.Between(p.x, p.y, px, py);
-    this.crowd.setVolume(Phaser.Math.Clamp(1 - (d - 120) / 300, 0, 1) * 0.5);
+    this.crowd.setVolume(Phaser.Math.Clamp(1 - (d - 120) / 300, 0, 1) * 0.5 * audio(this.game).vol.sfx);
 
     // Торговцы зазывают, когда герой рядом с базаром
     if (d < 320 && time > this.nextShout && !this.dialogue.active) {

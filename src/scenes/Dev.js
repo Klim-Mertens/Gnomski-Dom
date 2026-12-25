@@ -29,7 +29,7 @@ const POINTS = [
   { label: 'Первый вход в город', flags: 'seenCity', scene: 'City', entry: 'forest' },
   { label: 'Базар: мужик и Маришка', flags: 'cityIntro', scene: 'City', entry: 'forest', then: (s) => s.player.setPosition(s.L.plaza[0] + 150, s.L.plaza[1] + 40) },
   { group: 'Глава III. Цитадель' },
-  { label: 'Волны Серой Роты', flags: 'bazaarDone', scene: 'Fortress', entry: 'city' },
+  { label: 'Волны Серой Роты', flags: 'seenFortress', scene: 'Fortress', entry: 'city' },
   { label: 'Босс: Рыцарь-Пустой', flags: 'doorKnocked', scene: 'Fortress', entry: 'city', then: (s) => s.startKnight() },
   { group: 'Глава IV. Хижина' },
   { label: 'Отступление в лес', flags: 'hknightDone', scene: 'Forest', entry: 'retreat' },
@@ -135,6 +135,8 @@ export class DevScene extends Phaser.Scene {
     if (!localStorage.getItem(BACKUP_KEY) && localStorage.getItem(SAVE_KEY)) localStorage.setItem(BACKUP_KEY, localStorage.getItem(SAVE_KEY));
     const data = defaultSave(this.hero);
     data.level = this.level;
+    // очки за уровни — поровну, как у обычного игрока (иначе игра попросит вложить их все сразу)
+    ['str', 'con', 'dex', 'wil'].forEach((k, i) => { data.bonus[k] = Math.floor(((this.level - 1) * 2 + 3 - i) / 4); });
     upTo(p.flags).forEach((f) => { data.flags[f] = true; });
     if (data.flags.hutCrushed) data.flags.chop = 3;   // три дерева срублены
     data.loc = { Forest: 'forest', City: 'city', Fortress: 'fortress', Source: 'source' }[p.next || p.scene] || 'forest';

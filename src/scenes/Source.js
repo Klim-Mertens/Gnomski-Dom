@@ -46,6 +46,7 @@ export class SourceScene extends FieldScene {
   // ---------- МИР ----------
   buildWorld() {
     const f = this.saveData.flags;
+    f.sourceSeen = true;   // сразу: задание «вернись к Истоку» выполнено, стрелка не должна звать назад
     this.worldW = W; this.worldH = H;
     this.cameras.main.setBackgroundColor('#0a0c10');
     this.add.image(0, 0, 'source_ground').setOrigin(0).setDepth(-10);
@@ -140,7 +141,6 @@ export class SourceScene extends FieldScene {
   // ---------- СЮЖЕТ ----------
   onEnter() {
     const f = this.saveData.flags;
-    if (!f.sourceSeen) { f.sourceSeen = true; save(this.saveData); }
     if (!f.sourceGuards && !this.introSaid) { this.introSaid = true; return this.playScript(SOURCE.arrive); }
     if (f.sourceBurned && !f.mooseDone) return this.time.delayedCall(800, () => this.startMoose());
     if (!f.sourceGuards) return null;
@@ -540,7 +540,8 @@ export class SourceScene extends FieldScene {
     this.enemies.getChildren().filter((k) => k.add && k.active).forEach((k) => this.killEnemy(k, 0));
     this.cameras.main.flash(600, 180, 255, 160);
     this.sfx('s_growl', { volume: 0.8, rate: 0.35 });
-    this.time.delayedCall(1800, () => this.playScript(SOURCE.mooseDead));
+    this.busy = true;   // сначала последние слова, потом можно к роднику
+    this.time.delayedCall(1800, () => this.playScript(SOURCE.mooseDead, () => { this.busy = false; }));
   }
 
   // ---------- ФИНАЛ: Кордицепс в Исток ----------

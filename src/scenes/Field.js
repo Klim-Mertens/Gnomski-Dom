@@ -46,6 +46,8 @@ export const ENEMY_TYPES = {
 // урон врагов растёт с уровнем отряда: в начале бьют несильно
 const enemyDmgMul = (lvl) => Math.min(1.3, 0.6 + 0.08 * (lvl - 1));
 
+const barksSaid = {};   // последние реплики каждого спутника (общие на все локации)
+
 export class FieldScene extends Phaser.Scene {
   init(data) {
     this.saveData = data.save;
@@ -55,6 +57,10 @@ export class FieldScene extends Phaser.Scene {
     this.interactables = []; this.exits = []; this.npcs = [];
     this.nextAttack = 0; this.lungeUntil = 0; this.invuln = 0; this.nextBarkAt = 0;
     this.clearAnnounce = null;
+    // объект сцены живёт между заходами: сбрасываем всё, что могло остаться от прерванной сцены
+    this.busy = false; this.cinematic = false; this.blocking = false; this.charge = null;
+    this.chopActive = false; this.recUi = null; this.bossFight = false; this.boss = null; this.bossBar = null; this.bossRef = null;
+    this.drunkUntil = 0; this.guardBrokenUntil = 0; this.levelUpClosedAt = 0; this.weaponsSeen = data.save.level;
   }
 
   // ---- то, что переопределяют локации ----
@@ -124,7 +130,7 @@ export class FieldScene extends Phaser.Scene {
     this.musicMode = null; this.calmSince = 0; this.nextMusicCheck = 0;
     this.scene.launch('Hud', { field: this.scene.key });
     this.events.once('shutdown', () => { this.scene.stop('Hud'); this.onShutdown?.(); });
-    this.time.delayedCall(900, () => { this.onEnter(); if (this.bonusXp) { this.gainXp(this.bonusXp); this.bonusXp = 0; } });
+    this.time.delayedCall(900, () => { this.onEnter(); if (this.bonusXp) { this.gainXp(this.bonusXp); this.bonusXp = 0; } else if (this.freePoints() > 0) this.openLevelUp(); });
   }
 
   makeVignette(W, H) {
@@ -318,6 +324,7 @@ export class FieldScene extends Phaser.Scene {
     const e = this.makeActor(type, x, y, T.body);
     this.enemies.add(e);
     e.T = T; e.type = type; e.hp = T.hp + this.saveData.level * 5; e.maxHp = e.hp; e.state = 'idle'; e.until = 0; e.comboQ = [];
+    e.dmg = T.dmg * enemyDmgMul(this.saveData.level);   // враг может ответить на блок раньше, чем начнёт свою серию
     e.home = { x, y };
     e.anims.setProgress(Math.random());   // чтобы не дышали в унисон
     return e;
@@ -435,7 +442,14 @@ export class FieldScene extends Phaser.Scene {
     this.stinkFx.emitting = time < this.st.stinkUntil;
 
     for (const ex of this.exits) {
-      if (ex.rect.contains(this.player.x, this.player.y)) { ex.go(); break; }
+      if (!ex.rect.contains(this.player.x, this.player.y)) continue;
+      if (this.exitLocked?.()) {   // посреди боя не сбежать: отталкиваем от края
+        const c = this.player, sp = this.spawnPoint(), a = Phaser.Math.Angle.Between(c.x, c.y, sp.x, sp.y);
+        this.lungeUntil = time + 60; c.setVelocity(Math.cos(a) * 160, Math.sin(a) * 160);
+        if (time > (this.nextLockSay || 0)) { this.nextLockSay = time + 2500; this.floatText(c.x, c.y - 70, 'Не сбежать: сначала бой', '#ff9a3a', 9); }
+        break;
+      }
+      ex.go(); break;
     }
   }
 
@@ -653,7 +667,7 @@ export class FieldScene extends Phaser.Scene {
     const inArc = (tx, ty) => {
       const dist = Phaser.Math.Distance.Between(p.x, p.y - 24, tx, ty);
       const diff = Math.abs(Phaser.Math.Angle.Wrap(Phaser.Math.Angle.Between(p.x, p.y - 24, tx, ty) - ang));
-      return dist < range + 16 && diff < w.arc / 2 + 0.4;
+      return dist < 18 || (dist < range + 16 && diff < w.arc / 2 + 0.4);   // вплотную угол уже ничего не значит
     };
     let hitAny = false;
     this.enemies.getChildren().slice().forEach((e) => {
@@ -771,7 +785,11 @@ export class FieldScene extends Phaser.Scene {
         }
         continue;
       }
-      if (pr.owner === 'player' && this.onSwing((tx, ty) => Phaser.Math.Distance.Between(pr.x, pr.y, tx, ty) < 16, pr.ang, pr.heavy, pr.tex === 'arrow' ? 'arrow' : 'magic')) {
+      // стоит вплотную к камню или дереву и врагов рядом нет — выстрел попадает в них, а не вылетает из-за их спины
+      if (pr.point === undefined) pr.point = pr.owner === 'player' && !this.enemies.getChildren().some((e) => Phaser.Math.Distance.Between(e.x, e.y, pr.x, pr.y) < 150);
+      const point = pr.point && { x: this.player.x, y: this.player.y - 24 };
+      pr.point = false;
+      if (pr.owner === 'player' && this.onSwing((tx, ty) => Phaser.Math.Distance.Between(pr.x, pr.y, tx, ty) < 16 || (point && Phaser.Math.Distance.Between(point.x, point.y, tx, ty) < 20), pr.ang, pr.heavy, pr.tex === 'arrow' ? 'arrow' : 'magic')) {
         this.endProjectile(pr); continue;
       }
       for (const e of this.enemies.getChildren()) {
@@ -1073,8 +1091,9 @@ export class FieldScene extends Phaser.Scene {
   hurtPlayer(dmg, from) {
     if (this.dodging || this.dead || this.time.now < this.invuln) return;
     if (this.registry.get('devGod')) return;   // бессмертие из меню разработчика (F9)
+    if (this.dialogue.active || this.levelUpOpen || this.leaving) return;   // пока читаешь, стрелы и лужи не ранят
     const st = this.st, p = this.player;
-    dmg = Math.max(1, Math.round(dmg));
+    dmg = Math.max(1, Math.round(dmg) || 1);
     if (from && this.blockCovers(from.x, from.y - 24)) {
       this.blockedFx(dmg * 2.2, 'блок');
       if (this.time.now > (this.guardBrokenUntil || 0)) return;
@@ -1503,16 +1522,25 @@ export class FieldScene extends Phaser.Scene {
     if (s.level >= MAX_LEVEL) return;
     s.xp += n;
     this.floatText(this.player.x, this.player.y - 80, `+${n} опыта`, '#e0b040', 8);
-    if (s.xp >= xpForLevel(s.level)) {
+    let up = false;
+    while (s.level < MAX_LEVEL && s.xp >= xpForLevel(s.level)) {   // за босса можно взять сразу несколько уровней
       s.xp -= xpForLevel(s.level);
       s.level++;
-      this.pendingPoints = (this.pendingPoints || 0) + 2;
-      this.time.delayedCall(250, () => this.openLevelUp());
+      up = true;
     }
+    if (up) { save(s); this.time.delayedCall(250, () => this.openLevelUp()); }
+  }
+
+  // Сколько очков ещё не вложено: по 2 за уровень. Считаем от сохранения — закрыл вкладку, а очки не пропали.
+  freePoints() {
+    const s = this.saveData;
+    return (s.level - 1) * 2 - Object.values(s.bonus).reduce((a, b) => a + b, 0);
   }
 
   openLevelUp() {
-    if (this.levelUpOpen || this.dead) return;
+    if (this.levelUpOpen || this.leaving || this.freePoints() <= 0) return;
+    // занят (смерть, разговор, сценка) — окно подождёт
+    if (this.dead || this.dialogue.active || this.busy) return void this.time.delayedCall(400, () => this.openLevelUp());
     this.levelUpOpen = true;
     this.physics.world.pause();
     this.player.setVelocity(0);
@@ -1526,7 +1554,7 @@ export class FieldScene extends Phaser.Scene {
     const help = txt(this, W / 2, H / 2 + 52, 'нажми 1, 2, 3 или 4', 8, '#8a7e98', { origin: 0.5 }).setScrollFactor(0).setDepth(9001);
     objs.push(title, help, ...lines);
     const redraw = () => {
-      title.setText(`Уровень ${this.saveData.level}! Очков: ${this.pendingPoints}`);
+      title.setText(`Уровень ${this.saveData.level}! Очков: ${this.freePoints()}`);
       const st = this.stats();
       lines.forEach((l, i) => l.setText(`${i + 1} — ${l.getData('n')} ${st[names[i][0]]}  (${l.getData('hint')})`));
     };
@@ -1535,16 +1563,16 @@ export class FieldScene extends Phaser.Scene {
       const idx = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(ev.code);
       if (idx < 0) return;
       this.saveData.bonus[names[idx][0]]++;
-      this.pendingPoints--;
       this.sfx('s_click');
-      if (this.pendingPoints > 0) return redraw();
+      if (this.freePoints() > 0) return redraw();
       this.input.keyboard.off('keydown', handler);
       objs.forEach((o) => o.destroy());
       this.recalc(true);
       this.levelUpOpen = false;
       this.levelUpClosedAt = this.time.now;
       // новое оружие на этом уровне?
-      const fresh = Object.values(WEAPONS).filter((w) => w.unlock === this.saveData.level);
+      const fresh = Object.values(WEAPONS).filter((w) => w.unlock > this.weaponsSeen && w.unlock <= this.saveData.level);
+      this.weaponsSeen = this.saveData.level;
       fresh.forEach((w, i) => this.time.delayedCall(600 + i * 1600, () =>
         this.floatText(this.player.x, this.player.y - 90, `Новое оружие: ${w.name} (${HEROES[w.hero].name}) — X`, '#ffe08a', 9)));
       this.physics.world.resume();
@@ -1632,8 +1660,15 @@ export class FieldScene extends Phaser.Scene {
 
   bark(c, kind) {
     if (!c || c.down) return;
-    const lines = BARKS[c.cid]?.[kind];
+    const all = BARKS[c.cid];
+    // в пути — общие реплики и реплики про место; недавние не повторяем
+    let lines = kind === 'idle' ? [...all.idle, ...(all[`idle${this.scene.key}`] || [])] : all?.[kind];
     if (!lines) return;
-    this.ambientSay(c, Phaser.Utils.Array.GetRandom(lines));
+    const said = barksSaid[c.cid] ||= [];
+    const fresh = lines.filter((l) => !said.includes(l));
+    if (fresh.length) lines = fresh;
+    const line = Phaser.Utils.Array.GetRandom(lines);
+    said.push(line); if (said.length > 7) said.shift();
+    this.ambientSay(c, line);
   }
 }

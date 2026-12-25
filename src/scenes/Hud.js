@@ -19,7 +19,7 @@ export class HudScene extends Phaser.Scene {
     this.status = txt(this, 8, 58, '', 8, '#8ad040');
     // текущее задание из плана + стрелка к цели (Tab — карта)
     this.goal = txt(this, 8, 44, '', 8, '#ffe08a', { strokeThickness: 2 });
-    this.goalHint = txt(this, this.scale.width - 8, this.scale.height - 10, 'Tab — карта и план', 7, '#8a7e98', { origin: [1, 0.5] });
+    this.goalHint = txt(this, this.scale.width - 8, this.scale.height - 10, 'Tab — карта и план · Esc — пауза', 7, '#8a7e98', { origin: [1, 0.5] });
     this.arrow = this.add.graphics();
     this.weaponTxt = txt(this, 8, this.scale.height - 10, '', 8, '#e0c890', { origin: [0, 0.5], strokeThickness: 2 });
     this.compNames = this.forest.companions.map((c, i) =>
@@ -71,6 +71,8 @@ export class HudScene extends Phaser.Scene {
 
     this.drawGuide(f, time);
     const w = f.weapon;
+    const talk = !!f.dialogue?.active;   // окно диалога внизу — подписи не должны просвечивать поверх него
+    this.weaponTxt.setVisible(!talk); this.goalHint.setVisible(!talk);
     this.weaponTxt.setText(`Оружие: ${w.name} — ${w.note}  [X] сменить`);
 
     const left = st.stinkUntil - f.time.now;

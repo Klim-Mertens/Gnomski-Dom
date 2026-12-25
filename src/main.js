@@ -17,6 +17,8 @@ import { SnowScene } from './scenes/Snow.js';
 import { CellarScene } from './scenes/Cellar.js';
 import { SourceScene } from './scenes/Source.js';
 import { DevScene, toggleDev } from './scenes/Dev.js';
+import { PauseScene, openPause } from './scenes/Pause.js';
+import { installHold } from './systems/hold.js';
 
 // Внутреннее разрешение 480x270 — растягивается до экрана ровно в целое число раз.
 // Ждём загрузки шрифтов, иначе первый текст отрисуется запасным шрифтом
@@ -36,8 +38,10 @@ const game = new Phaser.Game({
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   physics: { default: 'arcade', arcade: { debug: false } },
   input: { gamepad: true },
-  scene: [BootScene, IntroScene, TitleScene, ChapterScene, ForestScene, CityScene, FortressScene, SourceScene, HudScene, BottlesScene, MapScene, SnowScene, CellarScene, CookingScene, DevScene],
+  scene: [BootScene, IntroScene, TitleScene, ChapterScene, ForestScene, CityScene, FortressScene, SourceScene, HudScene, BottlesScene, MapScene, SnowScene, CellarScene, CookingScene, DevScene, PauseScene],
 });
+
+installHold(game);
 
 // Для отладки из консоли браузера: window.game.scene.getScene('Forest')
 window.game = game;
@@ -49,8 +53,15 @@ window.addEventListener('keydown', (e) => {
 
 // Защита от случайного закрытия вкладки: Ctrl — щит, а Ctrl+W браузер не даёт перехватить.
 // Пока идёт игра в локации, браузер переспросит «Покинуть сайт?».
-const inField = () => ['Forest', 'City', 'Fortress', 'Bottles', 'Snow', 'Cellar', 'Cooking'].some((k) => game.scene.isActive(k) || game.scene.isPaused(k));
+const inField = () => ['Forest', 'City', 'Fortress', 'Source', 'Bottles', 'Snow', 'Cellar', 'Cooking'].some((k) => game.scene.isActive(k) || game.scene.isPaused(k));
 window.addEventListener('beforeunload', (e) => { if (inField()) { e.preventDefault(); e.returnValue = ''; } });
+// Esc или P — пауза. Ловим раньше Phaser (capture), чтобы то же нажатие не закрыло меню сразу после открытия.
+window.addEventListener('keydown', (e) => {
+  if ((e.code !== 'Escape' && e.code !== 'KeyP') || e.repeat || e.ctrlKey || e.metaKey) return;
+  if (game.scene.isActive('Pause')) { game.scene.getScene('Pause').close(); e.stopImmediatePropagation(); } else if (openPause(game)) e.stopImmediatePropagation();
+}, true);
+// ушёл на другую вкладку — бой подождёт
+game.events.on('hidden', () => openPause(game));
 window.addEventListener('keydown', (e) => {
   // Ctrl+S/D/A/F и т.п. не должны открывать окна браузера посреди боя
   if (e.ctrlKey && inField() && ['KeyS', 'KeyD', 'KeyA', 'KeyF', 'KeyP', 'KeyG'].includes(e.code)) e.preventDefault();

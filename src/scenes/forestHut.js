@@ -113,7 +113,8 @@ export const HutMixin = {
       for (let tries = 0; tries < 60; tries++) {
         x = rnd.between(120, this.worldW - 120); y = rnd.between(100, this.worldH - 100);
         const nearTree = this.treeImgs.some((t) => Math.abs(t.x - x) < 30 && Math.abs(t.y - y) < 24);
-        const nearCamp = Phaser.Math.Distance.Between(x, y, HUT.x, HUT.y) < 120;
+        const home = this.respawnPoint();   // у костра отряд появляется — там добычу не ставим, иначе герой застревает в дереве
+        const nearCamp = Phaser.Math.Distance.Between(x, y, HUT.x, HUT.y) < 120 || Phaser.Math.Distance.Between(x, y, home.x, home.y) < 80;
         const nearNode = this.nodes.some((n) => Phaser.Math.Distance.Between(x, y, n.x, n.y) < 70);
         const pathD = Math.min(...path.map(([px, py]) => Phaser.Math.Distance.Between(x, y, px, py)));
         if (!nearTree && !nearCamp && !nearNode && pathD > 30 && pathD < 300) break;
@@ -252,7 +253,10 @@ export const HutMixin = {
   nearestNode() {
     const p = this.player;
     let best = null, bd = Infinity;
-    [...(this.nodes || []).filter((n) => !n.broken), ...(this.pickups || []).filter((s) => s.active)].forEach((n) => {
+    // ведём только туда, где лежит то, чего ещё не хватает
+    const f = this.saveData.flags, need = (k) => (f.mats?.[k] || 0) < MATS[k].need;
+    const gives = { tree: ['stick', 'log', 'cone'], rock: ['stone'], wreck: ['iron'], shroom: ['shroom'] };
+    [...(this.nodes || []).filter((n) => !n.broken), ...(this.pickups || []).filter((s) => s.active)].filter((n) => gives[n.kind].some(need)).forEach((n) => {
       const d = Phaser.Math.Distance.Between(p.x, p.y, n.x, n.y);
       if (d < bd) { bd = d; best = n; }
     });
