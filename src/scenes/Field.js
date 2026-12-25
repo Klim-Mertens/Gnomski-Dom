@@ -54,6 +54,7 @@ export class FieldScene extends Phaser.Scene {
     this.dead = false; this.levelUpOpen = false; this.dodging = false; this.leaving = false;
     this.interactables = []; this.exits = []; this.npcs = [];
     this.nextAttack = 0; this.lungeUntil = 0; this.invuln = 0; this.nextBarkAt = 0;
+    this.clearAnnounce = null;
   }
 
   // ---- то, что переопределяют локации ----
@@ -157,7 +158,8 @@ export class FieldScene extends Phaser.Scene {
 
   // Разговор нескольких: [[кто, реплика], ...]. 'hero' — тот, за кого играют, valder/edrik/yarka — по имени.
   // Подряд идущие реплики одного говорящего показываются одним окном.
-  playScript(lines, onDone) {
+  // slow — важная сцена: реплику нельзя пролистнуть, пока её не успели прочитать
+  playScript(lines, onDone, slow = false) {
     const who = (k) => (k === 'hero' ? this.hero.name : HEROES[k]?.name || k);
     const groups = [];
     lines.forEach(([k, t]) => {
@@ -167,9 +169,28 @@ export class FieldScene extends Phaser.Scene {
     });
     const step = (i) => {
       if (i >= groups.length) { onDone?.(); return; }
-      this.dialogue.show(groups[i][0], groups[i][1], () => step(i + 1));
+      this.dialogue.show(groups[i][0], groups[i][1], () => step(i + 1), slow);
     };
     step(0);
+  }
+
+  // Крупная надпись сверху. Висит столько, сколько нужно на прочтение; пока открыт диалог, время не идёт.
+  announce(big, small) {
+    this.clearAnnounce?.();
+    const W = this.scale.width;
+    const mk = (y, s, size, color, o) => txt(this, W / 2, y, s, size, color, { origin: 0.5, ...o }).setScrollFactor(0).setDepth(9800).setAlpha(0);
+    const t = [
+      mk(70, big, 14, '#e0b040', { pixel: true, strokeThickness: 4 }),
+      mk(92, small, 10, '#e8dccc', { strokeThickness: 3, align: 'center', wrap: W - 60 }),
+    ];
+    this.tweens.add({ targets: t, alpha: 1, duration: 400 });
+    let left = Math.max(5000, this.readMs(big + small));
+    const tick = this.time.addEvent({ delay: 100, loop: true, callback: () => {
+      if (this.dialogue.active || (left -= 100) > 0) return;
+      tick.remove();
+      this.tweens.add({ targets: t, alpha: 0, duration: 500, onComplete: () => t.forEach((o) => o.destroy()) });
+    } });
+    this.clearAnnounce = () => { tick.remove(); t.forEach((o) => { this.tweens.killTweensOf(o); o.destroy(); }); };
   }
 
   leaveTo(sceneKey, data) {
@@ -349,8 +370,8 @@ export class FieldScene extends Phaser.Scene {
     ['ONE', 'TWO', 'THREE'].forEach((k, i) => this.input.keyboard.on(`keydown-${k}`, () => this.switchHero(HERO_IDS[i])));
     this.input.keyboard.on('keydown-X', () => this.cycleWeapon(1));
     this.input.on('wheel', (_p, _o, _dx, dy) => this.cycleWeapon(dy > 0 ? 1 : -1));
-    this.input.keyboard.on('keydown-SPACE', () => {
-      if (this.dialogue.active) return this.dialogue.next();
+    this.input.keyboard.on('keydown-SPACE', (ev) => {
+      if (this.dialogue.active) return ev.repeat ? undefined : this.dialogue.next();   // зажатая клавиша не листает
       if (this.busy) return;
       this.tryDodge();
     });
@@ -360,7 +381,8 @@ export class FieldScene extends Phaser.Scene {
     this.input.keyboard.on('keydown-TAB', () => this.openMap());
     this.input.keyboard.on('keydown-Q', () => this.openMap());
     this.input.keyboard.on('keydown-R', () => this.tryRage());
-    this.input.keyboard.on('keydown-E', () => {
+    this.input.keyboard.on('keydown-E', (ev) => {
+      if (ev.repeat) return;
       if (this.dialogue.active) return this.dialogue.next();
       if (this.nearest && !this.dead && !this.levelUpOpen && !this.busy) this.nearest.action();
     });
@@ -1597,7 +1619,13 @@ export class FieldScene extends Phaser.Scene {
     s.sayText?.destroy();
     const t = txt(this, s.x, s.y + dy, str, 8, color, { origin: 0.5, align: 'center', wrap: 160 }).setDepth(9980);
     s.sayText = t;
-    const follow = this.time.addEvent({ delay: 16, loop: true, callback: () => t.active && t.setPosition(s.x, s.y + dy) });
+    const follow = this.time.addEvent({ delay: 16, loop: true, callback: () => {
+      if (!t.active) return;
+      // длинную реплику не обрезает край экрана и не закрывают полоски здоровья (верхние 26 px)
+      const v = this.cameras.main.worldView, inView = v.contains(s.x, s.y);
+      const x = inView ? Phaser.Math.Clamp(s.x, v.x + t.width / 2 + 4, v.right - t.width / 2 - 4) : s.x;
+      t.setPosition(x, inView ? Math.max(s.y + dy, v.y + 26 + t.height / 2) : s.y + dy);
+    } });
     this.time.delayedCall(ms, () => { follow.remove(); this.tweens.add({ targets: t, alpha: 0, duration: 300, onComplete: () => t.destroy() }); });
     return t;
   }

@@ -47,6 +47,10 @@ export class CityScene extends FieldScene {
   }
 
   create() {
+    // сцена переиспользуется: незаконченную встречу на базаре начинаем заново при каждом входе
+    this.crazyShouted = this.marishkaPending = false;
+    this.crazySince = this.marishkaTalkAt = this.walkAfter = this.walkNext = this.walkLine = 0;
+    this.marishkaArrive = null;
     super.create();
     this.events.on('resume', this.handleResume, this);
   }
@@ -229,33 +233,39 @@ export class CityScene extends FieldScene {
     this.sfx('s_hit', { volume: 0.7 });
     const first = !this.saveData.flags.crazyDone;
     this.say(c, first ? CRAZY.hit[0] : Phaser.Utils.Array.GetRandom(CRAZY.hit), '#e0b040', 0, -40);
-    this.time.delayedCall(5000, () => {
+    this.time.delayedCall(first ? 4200 : 5000, () => {
       c.npc.down = false; c.animLock = 0; this.loco(c, false);
       // встаёт и благодарит
       this.say(c, first ? CRAZY.thanks : 'Ещё приходи, пацан!', '#e0b040');
       if (first) {
         this.saveData.flags.crazyDone = true; save(this.saveData);
-        // после мужика к герою сама подходит Маришка
-        this.marishkaPending = true;
-        this.time.delayedCall(this.readMs(CRAZY.thanks) + 600, () => this.marishkaComes());
+        // сразу после мужика к герою подходит Маришка: идёт, пока он благодарит, а говорит — когда он договорил
+        const ms = this.readMs(CRAZY.thanks);
+        this.marishkaTalkAt = this.time.now + ms + 300;
+        this.callMarishka(ms - 3000);
       }
     });
     return true;
+  }
+
+  callMarishka(delay) {
+    if (this.marishkaPending || this.saveData.flags.marishkaDone) return;
+    this.marishkaPending = true;
+    this.time.delayedCall(delay, () => this.marishkaComes());
   }
 
   marishkaComes() {
     if (this.saveData.flags.marishkaDone || this.leaving) return;
     const m = this.marishka;
     m.npc.wander = 0; m.npc.follow = true; m.npc.speed = 90;
-    this.nextBarkAt = 0;
-    this.say(m, 'А ну стой, железный! Разговор есть!', '#ff90c0');
     this.marishkaArrive = () => {
+      if (this.time.now < (this.marishkaTalkAt || 0) || this.dialogue.active) return;   // мужик ещё говорит — ждёт рядом
       this.marishkaArrive = null;
       m.npc.follow = false; m.npc.target = null; m.setVelocity(0);
       m.setFlipX(this.player.x < m.x);
       this.saveData.flags.marishkaDone = true; save(this.saveData);
-      this.walkAfter = this.time.now + 9600 + this.readMs(MARISHKA.regent2) + 800;   // «Иду по базару…» — после Маришки
-      this.nextBarkAt = 0;
+      this.walkAfter = this.time.now + 9600 + this.readMs(MARISHKA.regent2) + 800;   // пока говорит Маришка, остальные молчат
+      this.nextBarkAt = this.walkAfter;
       this.say(m, MARISHKA.regent, '#ff90c0', 9000, -78);
       this.time.delayedCall(9600, () => { this.say(m, MARISHKA.regent2, '#ff90c0', 0, -78); m.npc.wander = 70; });
     };
@@ -286,31 +296,35 @@ export class CityScene extends FieldScene {
       this.nextShout = time + Phaser.Math.Between(2500, 5000);
       this.ambientSay(Phaser.Utils.Array.GetRandom(this.merchants), Phaser.Utils.Array.GetRandom(MERCHANT_SHOUTS), '#ffe0a0', 2400, -70);
     }
-    // Маришка матерится на проходящих
+    // Маришка матерится на проходящих — но только после своего выхода, чтобы не влезть раньше мужика
     const dm = Phaser.Math.Distance.Between(p.x, p.y, this.marishka.x, this.marishka.y);
-    if (dm < 90 && time > (this.nextCurse || 0) && !this.dialogue.active && !this.marishka.npc.follow && time > (this.walkAfter || 0)) {
+    if (this.saveData.flags.marishkaDone && dm < 90 && time > (this.nextCurse || 0) && !this.dialogue.active && !this.marishka.npc.follow && time > (this.walkAfter || 0)) {
       if (this.ambientSay(this.marishka, Phaser.Utils.Array.GetRandom(MARISHKA.curses), '#ff90c0', 3000)) this.nextCurse = time + 7000;
     }
     // Мужик подходит и ходит следом, пока ему не врежут (потом благодарит)
     const c = this.crazy, dc = Phaser.Math.Distance.Between(p.x, p.y, c.x, c.y);
     const f = this.saveData.flags;
-    // подходит сам, как только герой вышел на базар
-    if (!f.crazyDone && !c.npc.down && !this.dialogue.active) {
-      if (!c.npc.follow && (dc < 260 || this.inPlaza())) {
-        c.npc.follow = true; c.npc.wander = 0; this.nextCrazy = time + 1500;
-        this.nextBarkAt = 0;
-        this.say(c, 'Эй! Эй, ты, с железом! Стой!', '#ffd040');
+    // Подходит сам, как только герой вышел на базар. Первая фраза — всегда CRAZY.shout, и только когда он уже рядом.
+    if (!f.crazyDone && !c.npc.down && !this.dialogue.active && !this.marishkaPending) {
+      if (!c.npc.follow && (dc < 260 || this.inPlaza())) { c.npc.follow = true; c.npc.wander = 0; }
+      if (c.npc.follow && time > this.nextCrazy && dc < 120 && !this.player.sayText?.active) {
+        const line = this.crazyShouted ? Phaser.Utils.Array.GetRandom(CRAZY.beg) : CRAZY.shout;
+        if (!this.crazyShouted) { this.crazyShouted = true; this.crazySince = time; }
+        this.nextCrazy = time + this.readMs(line) + 2000;
+        this.nextBarkAt = this.nextCrazy;
+        this.say(c, line, '#ffd040');
       }
-      if (c.npc.follow && time > this.nextCrazy && dc < 120) {
-        this.nextCrazy = time + 6500;
-        this.nextBarkAt = 0;
-        this.say(c, Phaser.Utils.Array.GetRandom(CRAZY.beg), '#ffd040');
+      // Полминуты не бьют — отходит в сторону и уступает очередь Маришке, а потом пристаёт снова
+      if (this.crazyShouted && !f.marishkaDone && time > this.crazySince + 30000) {
+        c.npc.follow = false; c.setVelocity(0); this.loco(c, false);
+        this.say(c, CRAZY.rest, '#ffd040');
+        this.marishkaTalkAt = time + this.readMs(CRAZY.rest) + 300;
+        this.callMarishka(2500);
       }
     }
-    // Маришка подходит сама, как только герой вышел на базар (не ждёт, пока побьют мужика)
-    if (!f.marishkaDone && !this.marishka.npc.follow && !this.marishkaPending && this.inPlaza()) {
-      this.marishkaPending = true; this.time.delayedCall(f.crazyDone ? 1500 : 3500, () => this.marishkaComes());
-    }
+    if (this.marishkaPending && f.marishkaDone && time > this.walkAfter) this.marishkaPending = false;   // договорила
+    // Мужик уже получил своё в прошлый раз, а Маришка ещё не подходила
+    if (f.crazyDone && !f.marishkaDone && !c.npc.down && this.inPlaza()) this.callMarishka(1500);
     // NPC, которые идут за героем (мужик, потом Маришка)
     [c, this.marishka].forEach((n) => {
       if (!n.npc.follow || n.npc.down) return;
@@ -323,27 +337,28 @@ export class CityScene extends FieldScene {
       else { n.setVelocity(0); n.setFlipX(p.x < n.x); this.loco(n, false); }
     });
 
-    // Иду по базару... — первый заход на площадь, ~30 секунд
-    if (!f.bazaarDone && !this.bazaarRunning && f.marishkaDone && this.inPlaza() && !this.dialogue.active && time > (this.walkAfter || 0)) this.bazaarWalk();
+    this.bazaarWalk(time);
   }
 
-  bazaarWalk() {
-    this.bazaarRunning = true;
-    let t = 0;
-    BAZAAR_WALK.forEach((line) => {
-      this.time.delayedCall(t, () => {
-        if (this.leaving) return;
-        this.say(this.player, line, '#c8e8ff', 0, -76);
-      });
-      t += this.readMs(line) + 300;
-    });
-    this.time.delayedCall(t + 400, () => {
-      this.saveData.flags.bazaarDone = true;
-      save(this.saveData);
-      const c = this.companions.find((x) => x.cid === 'yarka') || this.companions[0];
-      this.nextBarkAt = 0;
-      this.ambientSay(c, 'Может, хватит уже ходить по базару?', '#f0f4ff', 2800);
-    });
+  // «Иду по базару...» — с первых шагов по Остенграду. Пока рядом мужик или Маришка, герой молчит, потом продолжает.
+  bazaarWalk(time) {
+    const f = this.saveData.flags;
+    if (f.bazaarDone || this.dialogue.active || time < (this.walkNext || 0)) return;
+    const c = this.crazy.npc;
+    if (c.down || this.marishkaPending || (c.follow && !f.marishkaDone)) return;
+    this.walkLine = this.walkLine || 0;
+    if (this.walkLine < BAZAAR_WALK.length) {
+      if (this.player.body.velocity.lengthSq() < 100) return;   // «иду» — значит, идёт
+      const line = BAZAAR_WALK[this.walkLine++];
+      this.say(this.player, line, '#c8e8ff', 0, -76);
+      this.walkNext = time + this.readMs(line) + 300;
+      return;
+    }
+    if (!f.marishkaDone) return;   // задание закрывается, когда базар действительно пройден
+    f.bazaarDone = true;
+    save(this.saveData);
+    const y = this.companions.find((x) => x.cid === 'yarka') || this.companions[0];
+    this.nextBarkAt = 0;
+    this.ambientSay(y, 'Может, хватит уже ходить по базару?', '#f0f4ff', 2800);
   }
 }
-
