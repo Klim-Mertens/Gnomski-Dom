@@ -3,25 +3,27 @@ import { txt } from '../systems/ui.js';
 import { audio } from '../systems/audio.js';
 import { HEROES, HERO_IDS } from '../data/heroes.js';
 import { ENDING } from '../data/texts.js';
+import { ENDING_JOY } from '../data/joyTexts.js';
 import { buildLandscape } from './Intro.js';
 
 const plural = (n, one, few, many) => (n % 10 === 1 && n % 100 !== 11 ? one : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? few : many);
 
-// Карточка итогов после Истока: время, смерти, убийства, любимый герой и звание за прохождение
+// Карточка итогов после Истока (part пустой) и после Инквизитора (part: 'joy'): время, смерти, убийства, любимый герой и звание за прохождение
 export class EndingScene extends Phaser.Scene {
   constructor() { super('Ending'); }
 
-  init(data) { this.save = data.save; this.done = false; }
+  init(data) { this.save = data.save; this.done = false; this.joy = data.part === 'joy'; }
 
   create() {
     const W = this.scale.width, H = this.scale.height, { stats: s, flags: f, level } = this.save;
+    const T = this.joy ? { ...ENDING, ...ENDING_JOY } : ENDING;
     audio(this.game).music('m_dawn', this, 1500);
-    this.land = buildLandscape(this, 0, 'snow');
+    this.land = buildLandscape(this, 0, this.joy ? 'city' : 'snow');
     this.panT = 0;
     this.add.rectangle(0, 0, W, H, 0x0a0710, 0.62).setOrigin(0);
     this.cameras.main.fadeIn(1500);
-    txt(this, W / 2, 24, ENDING.title, 16, '#e0b040', { origin: 0.5, pixel: true, strokeThickness: 4 });
-    txt(this, W / 2, 44, ENDING.sub, 9, '#c8b8a8', { origin: 0.5 });
+    txt(this, W / 2, 24, T.title, 16, '#e0b040', { origin: 0.5, pixel: true, strokeThickness: 4 });
+    txt(this, W / 2, 44, T.sub, 9, '#c8b8a8', { origin: 0.5 });
 
     const min = Math.floor(s.time / 60000), sec = Math.floor(s.time / 1000) % 60;
     const fav = [...HERO_IDS].sort((a, b) => s[b] - s[a])[0];
@@ -45,7 +47,7 @@ export class EndingScene extends Phaser.Scene {
     const rank = ENDING.ranks.find((r) => s.deaths <= r.max).name;
     const t = txt(this, W / 2, 214, `Звание: ${rank}`, 12, '#ffe08a', { origin: 0.5, bold: true, strokeThickness: 3 }).setAlpha(0).setScale(1.6);
     this.tweens.add({ targets: t, alpha: 1, scale: 1, duration: 450, ease: 'Back.out', delay: 4400, onStart: () => audio(this.game).sfx('s_levelup') });
-    const hint = txt(this, W / 2, 246, ENDING.hint, 8, '#c8b8a8', { origin: 0.5 }).setAlpha(0);
+    const hint = txt(this, W / 2, 246, T.hint, 8, '#c8b8a8', { origin: 0.5 }).setAlpha(0);
     this.tweens.add({ targets: hint, alpha: 1, duration: 600, delay: 5200 });
 
     const go = () => this.finish();
@@ -61,6 +63,6 @@ export class EndingScene extends Phaser.Scene {
     if (this.done) return;
     this.done = true;
     this.cameras.main.fadeOut(1000, 0, 0, 0);
-    this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start('Forest', { save: this.save, entry: 'snow' }));
+    this.cameras.main.once('camerafadeoutcomplete', () => (this.joy ? this.scene.start('City', { save: this.save, entry: 'joy' }) : this.scene.start('Forest', { save: this.save, entry: 'snow' })));
   }
 }

@@ -35,6 +35,15 @@ export const ENEMY_TYPES = {
     guard: 0.45, poise: true, combo: [['slash', 'slash', 'thrust'], ['thrust'], ['slash', 'thrust'], ['slash', 'slash']] },
   archer: { hp: 44, dmg: 6, speed: 40, xp: 22, reach: 220, keep: 130, windup: [650, 950], chainGap: 520, body: [18, 10, 31, 66],
     ranged: true, combo: [['shot'], ['shot', 'shot']] },
+  // Глава VIII. «Счастливый» — Пустой в бумажной маске: хлипкий, но быстрый и бросается (маску рисует локация)
+  happy: { hp: 44, dmg: 6, speed: 74, xp: 16, reach: 70, windup: [340, 560], chainGap: 340, body: [18, 10, 31, 66], smear: 0xffe08a, skin: 'hollow',
+    combo: [['lunge'], ['lunge', 'swipe'], ['swipe', 'swipe']] },
+  // Босс главы VIII: удары fan / balls / rain / laugh / happy — в Joy.js (customStrike)
+  inq: { hp: 1700, dmg: 12, speed: 50, xp: 420, reach: 96, windup: [520, 800], chainGap: 420, body: [30, 14, 25, 63], smear: 0xffc060, skin: 'inquisitor',
+    poise: true, boss: true, windFrame: 3, hurtW: 12, name: 'Инквизитор Счастья', rage: ['Маска треснула', 'МАСКА ТРЕСНУЛА ПОПОЛАМ'], gapMoves: [['balls'], ['rain']],
+    combo: [['fan'], ['fan', 'balls'], ['rain'], ['balls']],
+    combo2: [['happy'], ['fan', 'fan'], ['rain', 'fan'], ['balls', 'balls']],
+    combo3: [['fan', 'fan', 'balls'], ['rain', 'balls'], ['happy', 'fan'], ['balls', 'balls', 'fan']] },
   // Босс главы IV. boss — не отлетает от ударов, windFrame — кадр замаха (меч поднят), slam — удар по земле с волной
   // Три фазы по здоровью (см. bossPhase): с каждой он быстрее, замахи короче, передышки меньше, ударов больше.
   hknight: { hp: 900, dmg: 15, speed: 42, xp: 260, reach: 70, windup: [520, 820], chainGap: 380, body: [40, 14, 20, 63], smear: 0x6ff0e0,
@@ -288,18 +297,7 @@ export class FieldScene extends Phaser.Scene {
       }
     });
 
-    this.companions = HERO_IDS.filter((id) => id !== this.heroId).map((id, i) => {
-      const s = this.makeActor(this.skinOf(id), sp.x - 30 + i * 60, sp.y + 24);
-      s.cid = id;
-      s.side = i === 0 ? -1 : 1;
-      const d = derive(HEROES[id].stats, this.saveData.level);
-      s.maxHp = Math.round(d.maxHp * 0.8); s.hp = s.maxHp;
-      s.dmg = d.damage * 0.55; s.speed = d.speed * 1.05;
-      s.cool = WEAPONS[this.weaponFor(id)].cooldown * 2.2; s.nextHit = 0; s.down = false; s.revive = 0;
-      s.nextHeal = 0; s.nextIdleBark = this.time.now + Phaser.Math.Between(15000, 30000);
-      this.physics.add.collider(s, this.obstacles);
-      return s;
-    });
+    this.companions = this.makeCompanions(sp);
 
     this.projectiles = [];
     this.fxG = this.add.graphics().setDepth(9000);     // шкала замаха над героем
@@ -324,6 +322,21 @@ export class FieldScene extends Phaser.Scene {
       frequency: 60, emitting: false,
     }).setDepth(5001);
     this.stinkFx.startFollow(this.player, 0, -30);
+  }
+
+  makeCompanions(sp) {
+    return HERO_IDS.filter((id) => id !== this.heroId).map((id, i) => {
+      const s = this.makeActor(this.skinOf(id), sp.x - 30 + i * 60, sp.y + 24);
+      s.cid = id;
+      s.side = i === 0 ? -1 : 1;
+      const d = derive(HEROES[id].stats, this.saveData.level);
+      s.maxHp = Math.round(d.maxHp * 0.8); s.hp = s.maxHp;
+      s.dmg = d.damage * 0.55; s.speed = d.speed * 1.05;
+      s.cool = WEAPONS[this.weaponFor(id)].cooldown * 2.2; s.nextHit = 0; s.down = false; s.revive = 0;
+      s.nextHeal = 0; s.nextIdleBark = this.time.now + Phaser.Math.Between(15000, 30000);
+      this.physics.add.collider(s, this.obstacles);
+      return s;
+    });
   }
 
   clearEnemies() { this.enemies.getChildren().forEach((e) => this.clearBurn(e)); this.enemies.clear(true, true); }
@@ -1218,7 +1231,7 @@ export class FieldScene extends Phaser.Scene {
     this.enemies.getChildren().forEach((e) => {
       if (e.state === 'stagger') { if (time > e.until) e.state = 'idle'; else return; }
 
-      let t = null, best = e.T.boss ? 2000 : 180;   // босс не отпускает: на ровной площадке от него не спрячешься
+      let t = null, best = e.T.boss ? 2000 : e.sight || 180;   // босс не отпускает: на ровной площадке от него не спрячешься
       targets.forEach((cand) => {
         const d = Phaser.Math.Distance.Between(e.x, e.y, cand.x, cand.y);
         if (d < best) { best = d; t = cand; }
@@ -1239,7 +1252,7 @@ export class FieldScene extends Phaser.Scene {
         case 'idle': {
           if (t) { e.state = 'chase'; e.target = t; if (e.type === 'wolf') this.sfx('s_growl', { volume: 0.5 }); break; }
           const dh = Phaser.Math.Distance.Between(e.x, e.y, e.home.x, e.home.y);
-          if (dh > 20) { this.physics.moveTo(e, e.home.x, e.home.y, e.T.speed * 0.5); e.setFlipX(e.home.x < e.x); this.loco(e, true); }
+          if (dh > 20) { this.physics.moveTo(e, e.home.x, e.home.y, e.T.speed * (e.homeSpeed || 0.5)); e.setFlipX(e.home.x < e.x); this.loco(e, true); }
           else { e.setVelocity(0); this.loco(e, false); }
           break;
         }

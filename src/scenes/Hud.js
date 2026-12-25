@@ -62,6 +62,10 @@ export class HudScene extends Phaser.Scene {
     this.rageHint.setVisible(rageFull && Math.floor(time / 300) % 2 === 0);
     this.bar(42, 36, 80, 1, s.xp / xpForLevel(s.level), 0xe0b040);
 
+    if (this.compNames.length !== f.companions.length) {   // спутники вернулись (побег из Дома Счастья)
+      this.compNames.forEach((t) => t.destroy());
+      this.compNames = f.companions.map((c, i) => txt(this, this.scale.width - 8, 8 + i * 18, '', 8, '#c8b8a8', { origin: [1, 0] }));
+    }
     f.companions.forEach((c, i) => {
       const y = 18 + i * 18;
       this.bar(this.scale.width - 72, y, 64, 3, c.hp / c.maxHp, c.down ? 0x5a5464 : 0x6ff0e0);
@@ -70,10 +74,10 @@ export class HudScene extends Phaser.Scene {
     });
 
     this.drawGuide(f, time);
-    const w = f.weapon;
+    const w = f.unarmed ? null : f.weapon;
     const talk = !!f.dialogue?.active;   // окно диалога внизу — подписи не должны просвечивать поверх него
     this.weaponTxt.setVisible(!talk); this.goalHint.setVisible(!talk);
-    this.weaponTxt.setText(`Оружие: ${w.name} — ${w.note}  [X] сменить`);
+    this.weaponTxt.setText(w ? `Оружие: ${w.name} — ${w.note}  [X] сменить` : 'Без оружия');
 
     const left = st.stinkUntil - f.time.now;
     if (left > 0) {
