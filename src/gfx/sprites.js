@@ -26,6 +26,15 @@ export function buildFxTextures(scene) {
   px.getContext().fillRect(0, 0, 2, 2);
   px.refresh();
 
+  // Глава VIII: оскал из-под палки, бумажная маска, листовка «Улыбайся»
+  gridTexture(scene, 'grin', ['.rrrrrrrrrrrrr.', 'rwwkwwkwwkwwkwr', 'rwwkwwkwwkwwkwr', 'rkkkkkkkkkkkkkr', '.rwkwwkwwkwwkr.', '..rrwkwwkwwrr..', '....rrrrrrr....'].join('\n'),
+    { r: '#7a1020', w: '#fff8e8', k: '#4a2030' });
+  gridTexture(scene, 'paper_mask', ['....ooooooo....', '..ooyyyyyyyoo..', '.oyyyyyyyyyyyo.', '.oyykkyyykkyyo.', 'oyyykkyyykkyyyo', 'oyyyyyyyyyyyyyo', 'oypyyyyyyyyypyo', 'oyrryyyyyyyrryo',
+    'oyyrrrrrrrrryyo', '.oyyrwwwwwryyo.', '.oyyyrrrrryyyo.', '..ooyyyyyyyoo..', '....ooooooo....'].join('\n'),
+    { o: '#5a3c10', y: '#f0c850', k: '#1a1018', r: '#a01828', w: '#fff8e8', p: '#e89060' });
+  gridTexture(scene, 'joy_poster', ['pppppppppppp', 'pwwwwwwwwwwp', 'pwwyyyyyywwp', 'pwyykyykyywp', 'pwyykyykyywp', 'pwyyyyyyyywp', 'pwyryyyyrywp', 'pwyyrrrryywp', 'pwwyyyyyywwp', 'pwwwwwwwwwwp', 'pwkkwkkkwkwp', 'pwkkkwkkkkwp', 'pwwwwwwwwwwp', 'pppppppppppp'].join('\n'),
+    { p: '#8a6a30', w: '#e8dcc0', y: '#e8b840', k: '#2a1c18', r: '#a01828' });
+
   // Костровище: камни по кругу и брёвна
   const fire = scene.textures.createCanvas('campfire', 28, 14);
   let ctx = fire.getContext();

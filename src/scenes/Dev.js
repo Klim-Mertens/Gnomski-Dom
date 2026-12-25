@@ -17,6 +17,7 @@ const CHAIN = [
   'matsDone', 'hutBuilt', 'cooked', 'hutCrushed', 'truffleGrown', 'truffleTaken', 'truffleShown',
   'ch5Seen', 'cellarDone', 'snowSeen', 'snowDone',
   'ch7Seen', 'sourceSeen', 'sourceGuards', 'sourceBurned', 'mooseDone', 'sourceDone',
+  'ch8Seen', 'smileDone', 'houseMar', 'houseMuz', 'houseArm', 'houseDone', 'revoltDone', 'inqDone',
 ];
 const upTo = (flag) => (flag ? CHAIN.slice(0, CHAIN.indexOf(flag) + 1) : []);
 
@@ -53,14 +54,22 @@ const POINTS = [
   { label: 'Кордицепс в Исток', flags: 'mooseDone', scene: 'Source', entry: 'forest', then: (s) => s.player.setPosition(480, 330) },
   { label: 'После Истока: продолжение следует', flags: 'sourceDone', scene: 'Forest', entry: 'snow' },
   { label: 'Карточка итогов', flags: 'sourceDone', scene: 'Ending', entry: 'snow' },
+  { group: 'Глава VIII. Инквизитор Счастья' },
+  { label: 'Улыбайся! (город без грусти)', flags: 'ch8Seen', scene: 'Joy', entry: 'forest' },
+  { label: 'Дом Счастья: побег', flags: 'smileDone', scene: 'JoyHouse', entry: 'joy' },
+  { label: 'Дом Счастья: с Маришкой и мужиком', flags: 'houseMuz', scene: 'JoyHouse', entry: 'joy' },
+  { label: 'Дом Счастья: прорыв', flags: 'houseArm', scene: 'JoyHouse', entry: 'joy' },
+  { label: 'Бунт на базаре', flags: 'houseDone', scene: 'Joy', entry: 'house' },
+  { label: 'Босс: Инквизитор Счастья', flags: 'revoltDone', scene: 'Joy', entry: 'house' },
+  { label: 'После Инквизитора', flags: 'inqDone', scene: 'City', entry: 'joy' },
   { group: 'Заставки глав' },
-  ...['city', 'fortress', 'hut', 'cellar', 'snow', 'source'].map((ch) => ({
-    label: `Заставка: ${{ city: 'Остенград', fortress: 'Цитадель', hut: 'Хижина', cellar: 'Подвал мастера', snow: 'Белое поле', source: 'Исток Гнили' }[ch]}`,
+  ...['city', 'fortress', 'hut', 'cellar', 'snow', 'source', 'joy'].map((ch) => ({
+    label: `Заставка: ${{ city: 'Остенград', fortress: 'Цитадель', hut: 'Хижина', cellar: 'Подвал мастера', snow: 'Белое поле', source: 'Исток Гнили', joy: 'Инквизитор Счастья' }[ch]}`,
     chapter: ch,
-    flags: { city: 'bottlesDone', fortress: 'bazaarDone', hut: 'hknightDone', cellar: 'truffleShown', snow: 'cellarDone', source: 'snowDone' }[ch],
+    flags: { city: 'bottlesDone', fortress: 'bazaarDone', hut: 'hknightDone', cellar: 'truffleShown', snow: 'cellarDone', source: 'snowDone', joy: 'sourceDone' }[ch],
     scene: 'Chapter',
-    next: { city: 'City', fortress: 'Fortress', hut: 'Forest', cellar: 'City', snow: 'Snow', source: 'Source' }[ch],
-    entry: { city: 'forest', fortress: 'city', hut: 'retreat', cellar: 'forest', snow: 'forest', source: 'forest' }[ch],
+    next: { city: 'City', fortress: 'Fortress', hut: 'Forest', cellar: 'City', snow: 'Snow', source: 'Source', joy: 'Joy' }[ch],
+    entry: { city: 'forest', fortress: 'city', hut: 'retreat', cellar: 'forest', snow: 'forest', source: 'forest', joy: 'forest' }[ch],
   })),
 ];
 
@@ -83,9 +92,9 @@ export class DevScene extends Phaser.Scene {
 
     // Пункты — в две колонки
     this.items = [];
-    const colX = [16, W / 2 + 6], top = 40, rowH = 10.6;
-    // вторая колонка начинается с главы V, чтобы главы не разрывались
-    const perCol = POINTS.findIndex((q) => q.group?.startsWith('Глава V.'));
+    const colX = [16, W / 2 + 6], top = 36, rowH = 8.6;
+    // вторая колонка начинается с главы VII, чтобы главы не разрывались
+    const perCol = POINTS.findIndex((q) => q.group?.startsWith('Глава VII.'));
     POINTS.forEach((p, i) => {
       const col = i < perCol ? 0 : 1, row = col ? i - perCol : i;
       const x = colX[col], y = top + row * rowH;
@@ -142,7 +151,7 @@ export class DevScene extends Phaser.Scene {
     ['str', 'con', 'dex', 'wil'].forEach((k, i) => { data.bonus[k] = Math.floor(((this.level - 1) * 2 + 3 - i) / 4); });
     upTo(p.flags).forEach((f) => { data.flags[f] = true; });
     if (data.flags.hutCrushed) data.flags.chop = 3;   // три дерева срублены
-    data.loc = { Forest: 'forest', City: 'city', Fortress: 'fortress', Source: 'source' }[p.next || p.scene] || 'forest';
+    data.loc = { Forest: 'forest', City: 'city', Fortress: 'fortress', Source: 'source', Joy: 'joy', JoyHouse: 'joyhouse' }[p.next || p.scene] || 'forest';
     save(data);
     this.registry.set('stinkUntil', 0);
     audio(this.game).sfx('s_click');

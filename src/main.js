@@ -16,6 +16,8 @@ import { ChapterScene } from './scenes/Chapter.js';
 import { SnowScene } from './scenes/Snow.js';
 import { CellarScene } from './scenes/Cellar.js';
 import { SourceScene } from './scenes/Source.js';
+import { JoyScene } from './scenes/Joy.js';
+import { JoyHouseScene } from './scenes/JoyHouse.js';
 import { EndingScene } from './scenes/Ending.js';
 import { DevScene, toggleDev } from './scenes/Dev.js';
 import { PauseScene, openPause } from './scenes/Pause.js';
@@ -39,7 +41,7 @@ const game = new Phaser.Game({
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   physics: { default: 'arcade', arcade: { debug: false } },
   input: { gamepad: true },
-  scene: [BootScene, IntroScene, TitleScene, ChapterScene, ForestScene, CityScene, FortressScene, SourceScene, HudScene, BottlesScene, MapScene, SnowScene, CellarScene, CookingScene, EndingScene, DevScene, PauseScene],
+  scene: [BootScene, IntroScene, TitleScene, ChapterScene, ForestScene, CityScene, FortressScene, SourceScene, JoyScene, JoyHouseScene, HudScene, BottlesScene, MapScene, SnowScene, CellarScene, CookingScene, EndingScene, DevScene, PauseScene],
 });
 
 installHold(game);
@@ -54,7 +56,7 @@ window.addEventListener('keydown', (e) => {
 
 // Защита от случайного закрытия вкладки: Ctrl — щит, а Ctrl+W браузер не даёт перехватить.
 // Пока идёт игра в локации, браузер переспросит «Покинуть сайт?».
-const inField = () => ['Forest', 'City', 'Fortress', 'Source', 'Bottles', 'Snow', 'Cellar', 'Cooking'].some((k) => game.scene.isActive(k) || game.scene.isPaused(k));
+const inField = () => ['Forest', 'City', 'Fortress', 'Source', 'Joy', 'JoyHouse', 'Bottles', 'Snow', 'Cellar', 'Cooking'].some((k) => game.scene.isActive(k) || game.scene.isPaused(k));
 window.addEventListener('beforeunload', (e) => { if (inField()) { e.preventDefault(); e.returnValue = ''; } });
 // Esc или P — пауза. Ловим раньше Phaser (capture), чтобы то же нажатие не закрыло меню сразу после открытия.
 window.addEventListener('keydown', (e) => {

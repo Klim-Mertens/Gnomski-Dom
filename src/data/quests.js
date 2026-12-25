@@ -25,7 +25,15 @@ export const QUESTS = [
   { id: 'burn', text: 'Подожги бочки «Покоя»', where: 'Source', target: 'barrels', done: (f) => f.sourceBurned },
   { id: 'moose', text: 'Одолей Гнилого Лося', where: 'Source', target: 'spring', done: (f) => f.mooseDone },
   { id: 'plant', text: 'Брось Гриб Кордицепс в Исток Гнили', where: 'Source', target: 'spring', done: (f) => f.sourceDone },
-  { id: 'end', text: 'Продолжение следует', where: 'Forest', target: 'campfire', done: () => false },
+  { id: 'joycity', text: 'Вернись в Остенград: как там без «Покоя»?', where: 'Forest', target: 'toCity', done: (f) => f.ch8Seen },
+  { id: 'smile', text: 'Дойди до площади и не попадись с грустным лицом', where: 'Joy', target: 'stage', done: (f) => f.smileDone },
+  { id: 'housemar', text: 'Дом Счастья: найди Маришку', where: 'JoyHouse', target: 'mar', done: (f) => f.houseMar },
+  { id: 'housemuz', text: 'Найди мужика с базара', where: 'JoyHouse', target: 'muz', done: (f) => f.houseMuz },
+  { id: 'housearm', text: 'Верни оружие и друзей', where: 'JoyHouse', target: 'arm', done: (f) => f.houseArm },
+  { id: 'houseout', text: 'Прорывайся к выходу', where: 'JoyHouse', target: 'exit', done: (f) => f.houseDone },
+  { id: 'revolt', text: 'Удержи баррикады на базаре', where: 'Joy', target: 'raid', done: (f) => f.revoltDone },
+  { id: 'inq', text: 'Одолей Инквизитора Счастья', where: 'Joy', target: 'inq', done: (f) => f.inqDone },
+  { id: 'end', text: 'Ворота замка открыты. Продолжение следует', where: 'City', target: 'toFortress', done: () => false },
 ];
 
 export const LOCATIONS = [
@@ -33,13 +41,17 @@ export const LOCATIONS = [
   { key: 'City', name: 'Остенград', seen: (f) => f.seenCity },
   { key: 'Fortress', name: 'Цитадель', seen: (f) => f.seenFortress },
   { key: 'Source', name: 'Исток Гнили', seen: (f) => f.sourceSeen },
+  // глава VIII: тот же город (on — под каким пунктом показать на карте мира)
+  { key: 'Joy', name: 'Остенград', on: 'City' },
+  { key: 'JoyHouse', name: 'Дом Счастья', on: 'City' },
 ];
 
 // Как пройти из одной локации в другую: какой выход искать на карте
 const ROUTE = {
-  Forest: { City: 'toCity', Fortress: 'toCity', Source: 'toSnow' },
-  City: { Forest: 'toForest', Fortress: 'toFortress', Source: 'toForest' },
+  Forest: { City: 'toCity', Fortress: 'toCity', Source: 'toSnow', Joy: 'toCity', JoyHouse: 'toCity' },
+  City: { Forest: 'toForest', Fortress: 'toFortress', Source: 'toForest', Joy: 'toForest', JoyHouse: 'toForest' },
   Fortress: { City: 'toCity', Forest: 'toCity', Source: 'toCity' },
+  Joy: { Forest: 'toForest' },
   Source: { Forest: 'toForest', City: 'toForest', Fortress: 'toForest' },
 };
 const LOC_NAME = Object.fromEntries(LOCATIONS.map((l) => [l.key, l.name]));

@@ -194,6 +194,12 @@ export class ForestScene extends FieldScene {
     if (!f.seenCity) { f.seenCity = true; return this.leaveTo('Chapter', { chapter: 'city', next: 'City', entry: 'forest' }); }
     // глава V начинается, когда после Рыцаря-Пустого впервые возвращаешься в город
     if (f.truffleShown && !f.ch5Seen) { f.ch5Seen = true; return this.leaveTo('Chapter', { chapter: 'cellar', next: 'City', entry: 'forest' }); }
+    // глава VIII: «Покоя» больше нет, а в городе новый хозяин
+    if (f.sourceDone && !f.inqDone) {
+      if (f.ch8Seen) return this.leaveTo('Joy', { entry: 'forest' });
+      f.ch8Seen = true;
+      return this.leaveTo('Chapter', { chapter: 'joy', next: 'Joy', entry: 'forest' });
+    }
     this.leaveTo('City', { entry: 'forest' });
   }
 

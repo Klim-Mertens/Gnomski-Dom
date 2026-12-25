@@ -1,5 +1,6 @@
 import { HEROES } from './heroes.js';
 import { HERMIT, MARISHKA, CRAZY, GUARD, MASTER, LUMBERJACK, CITY_EVENTS } from './texts.js';
+import { INQ, OVERSEER, ORDERLY } from './joyTexts.js';
 
 // Кто говорит → чей спрайт показать портретом в углу диалога (и оттенок, если нужен)
 const BY_NAME = {
@@ -15,6 +16,9 @@ const BY_NAME = {
   'Торговец': { key: 'merchant' },
   'Брам': { key: 'hknight' },
   [LUMBERJACK]: { key: 'hollow', tint: 0xd0b8a0 },
+  [INQ]: { key: 'inquisitor' },
+  [OVERSEER]: { key: 'guard', tint: 0xffe0a0 },
+  [ORDERLY]: { key: 'guard', tint: 0xe8f0ff },
   'Патрульный': { key: 'soldier' },
   [CITY_EVENTS.lamp.name]: { key: 'crazy', tint: 0xb8c8e0 },
   [CITY_EVENTS.queue.name]: { key: 'merchant', tint: 0xc8e0c0 },
@@ -25,7 +29,7 @@ const BY_NAME = {
 // Где в первом кадре спрайта голова: центр и размер квадрата (в пикселях кадра)
 export const HEADS = {
   valder: [59, 50, 28], yarka: [51, 43, 26], edrik: [55, 50, 28], hermit: [49, 40, 24], merchant: [49, 37, 22],
-  marishka: [47, 41, 24], crazy: [48, 41, 22], guard: [49, 41, 22], hknight: [83, 60, 38], hollow: [43, 38, 24], soldier: [48, 36, 24],
+  marishka: [47, 41, 24], crazy: [48, 41, 22], guard: [49, 41, 22], hknight: [83, 60, 38], hollow: [43, 38, 24], soldier: [48, 36, 24], inquisitor: [76, 64, 34],
 };
 
 export const portraitOf = (name) => BY_NAME[name] || null;

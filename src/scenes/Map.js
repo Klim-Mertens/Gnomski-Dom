@@ -61,10 +61,11 @@ export class MapScene extends Phaser.Scene {
     // ---- путь по миру ----
     const rx = 326;
     txt(this, rx, 26, 'Путь', 9, '#e0c890', { bold: true });
-    LOCATIONS.forEach((l, i) => {
-      const y = 44 + i * 16, seen = l.seen(flags), here = l.key === data.field;
+    const places = LOCATIONS.filter((l) => !l.on);
+    places.forEach((l, i) => {
+      const y = 44 + i * 16, seen = l.seen(flags), here = l.key === (loc?.on || data.field);
       g.fillStyle(here ? 0xd8283a : seen ? 0x969aa2 : 0x3a3448).fillCircle(rx + 4, y + 5, 3);
-      if (i < LOCATIONS.length - 1) g.fillStyle(0x3a3448).fillRect(rx + 3, y + 9, 2, 10);
+      if (i < places.length - 1) g.fillStyle(0x3a3448).fillRect(rx + 3, y + 9, 2, 10);
       txt(this, rx + 12, y, seen ? l.name : '???', 8, here ? '#f0f4ff' : seen ? '#a898a8' : '#5a5464');
     });
 

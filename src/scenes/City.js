@@ -12,11 +12,12 @@ const WARM = 0xffb860;
 const MASTER_POS = { x: 330, y: 798 };   // мастер Гурьян у своего дома на западной улице (глава V)
 
 export class CityScene extends FieldScene {
-  constructor() { super('City'); }
+  constructor(key = 'City') { super(key); }
 
   spawnPoint() {
     const L = this.cache.json.get('cityLayout');
     if (this.entry === 'fortress') return { x: L.castle.x, y: L.castle.y + 46 };
+    if (this.entry === 'joy') return { x: 800, y: 700 };   // после Инквизитора
     return { x: 70, y: L.cross[0] };
   }
 
@@ -91,6 +92,7 @@ export class CityScene extends FieldScene {
   }
 
   onEnter() {
+    if (this.entry === 'joy') return this.playScript([['hero', 'Кто-то ревёт, кто-то дерётся, кто-то орёт на торговца. Наконец-то нормальный город.']]);
     if (this.entry === 'forest' && !this.saveData.flags.cityIntro) {
       this.saveData.flags.cityIntro = true;
       save(this.saveData);
@@ -107,6 +109,7 @@ export class CityScene extends FieldScene {
     this.worldW = L.w; this.worldH = L.h;
     this.add.image(0, 0, 'city_ground').setOrigin(0).setDepth(-10);
     this.lights = [];
+    this.solids = [];   // лотки, фонари, колодец: глава VIII сносит их перед боссом
     const light = (x, y, scale, alpha, tint = WARM, flicker = 0) => {
       const g = this.add.image(x, y, 'glow').setScale(scale).setAlpha(alpha).setTint(tint).setBlendMode('ADD').setDepth(6100);
       if (flicker) this.tweens.add({ targets: g, alpha: alpha * (1 - flicker), duration: Phaser.Math.Between(120, 260), yoyo: true, repeat: -1, ease: 'Sine.inOut' });
@@ -141,24 +144,22 @@ export class CityScene extends FieldScene {
 
     // Фонари вдоль улиц
     L.lamps.forEach((l) => {
-      this.add.image(l.x, l.y, 'lamp').setOrigin(0.5, 1).setDepth(l.y);
-      this.addBlock(l.x, l.y - 2, 6, 4);
-      light(l.x, l.y - 42, 0.55, 0.9, 0xffd890, 0.1);
-      light(l.x, l.y - 10, 3.2, 0.3, WARM);
+      const img = this.add.image(l.x, l.y, 'lamp').setOrigin(0.5, 1).setDepth(l.y);
+      const block = this.addBlock(l.x, l.y - 2, 6, 4);
+      this.solids.push({ x: l.x, y: l.y, block, objs: [img, light(l.x, l.y - 42, 0.55, 0.9, 0xffd890, 0.1), light(l.x, l.y - 10, 3.2, 0.3, WARM)] });
     });
 
     // Базар: лотки и торговцы за ними
-    this.merchants = [];
+    this.merchants = []; this.merchantSpots = [];
     L.stalls.forEach((s, i) => {
-      this.add.image(s.x, s.y, `stall${s.v}`).setOrigin(0.5, 1).setDepth(s.y);
-      this.addBlock(s.x, s.y - 8, 50, 16);
-      this.merchantSpots = this.merchantSpots || [];
+      const img = this.add.image(s.x, s.y, `stall${s.v}`).setOrigin(0.5, 1).setDepth(s.y);
+      this.solids.push({ x: s.x, y: s.y, stall: true, block: this.addBlock(s.x, s.y - 8, 50, 16), objs: [img] });
       this.merchantSpots.push({ x: s.x, y: s.y - 20, i });
     });
 
     const [wx, wy] = L.well;
-    this.add.image(wx, wy + 10, 'well').setOrigin(0.5, 1).setDepth(wy + 10);
-    this.addBlock(wx, wy + 4, 32, 14);
+    const well = this.add.image(wx, wy + 10, 'well').setOrigin(0.5, 1).setDepth(wy + 10);
+    this.solids.push({ x: wx, y: wy, block: this.addBlock(wx, wy + 4, 32, 14), objs: [well] });
     this.addInteractable(wx, wy + 10, 40, '[E] попить воды', '#9ad0ff', () => {
       this.st.hp = this.d.maxHp; this.reviveAll();
       this.sfx('s_heal', { volume: 0.6 }); save(this.saveData);
