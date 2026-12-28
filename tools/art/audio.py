@@ -798,6 +798,37 @@ def theme_dawn():
     return tr.render(0.5)
 
 
+def theme_credits():
+    """Титры, «Кривая хижина»: 92 BPM, до мажор с девятыми. Тёплые аккорды, ломаный бит со свингом,
+    лид-синтезатор и флейта. Мелодия и гармония свои."""
+    tr = Track(92, 24)
+    SW = 0.3
+    chords = [[60, 64, 67, 71, 74], [57, 60, 64, 67, 71], [53, 57, 60, 64, 67], [55, 59, 62, 65, 69]]
+    roots = [36, 33, 41, 31]
+    for bar in range(24):
+        c, r, b0, full = chords[bar % 4], roots[bar % 4], bar * 4, bar >= 4
+        tr.chord(pad, b0, 4.2, c[1:], 0.22)
+        for k, at in enumerate((0, 0.75, 1.5, 2.5 + SW / 4, 3.25)):          # аккорд рассыпается по долям
+            tr.note(pluck, b0 + at, 1.2, c[(k * 2) % 5] + (12 if k == 3 else 0), 0.42)
+        for bt, m, d in ((0, r, 0.9), (1.5, r + 12, 0.3), (2.25, r + 7, 0.5), (3.5, r + 10 if bar % 4 == 3 else r + 7, 0.3)):
+            tr.note(bass, b0 + bt, d, m, 0.55)
+        if not full or 16 <= bar < 18:                                       # вступление и передышка без барабанов
+            continue
+        for k in ((0, 1.75, 2.5) if bar % 2 == 0 else (0, 0.75, 2.25 + SW / 2)):
+            tr.add(b0 + k, kick(0.24), 0.5)
+        for k in (1, 3):
+            tr.add(b0 + k, snare(0.15), 0.32)
+        for i in range(8):
+            tr.add(b0 + i // 2 + (0.5 + SW / 4 if i % 2 else 0), hat(0.04), 0.3 if i % 2 else 0.18)
+    a = [(0, 79, 1), (1.5, 76, .5), (2, 74, 1.5), (4, 72, .75), (5, 76, .5), (5.5, 79, 2), (8, 81, 1), (9.5, 79, .5), (10, 76, 1.5), (12, 74, 1), (13.5, 71, .5), (14, 74, 1.8)]
+    b = [(0, 83, .75), (1, 79, .5), (1.75, 76, 1.5), (4, 81, .75), (5, 79, .5), (5.75, 72, 1.8), (8, 76, .5), (8.75, 77, .5), (9.5, 81, 2), (12, 79, .5), (12.75, 77, .5), (13.5, 74, 2)]
+    for start, inst, ph, v in ((16, flute, a, 0.5), (32, lead, b, 0.3), (48, flute, b, 0.5), (64, flute, a, 0.45), (80, lead, a, 0.3)):
+        for bt, m, d in ph:
+            tr.note(inst, start + bt, d, m - (12 if inst is lead else 0), v)
+            tr.note(_bell, start + bt, d + 0.6, m + 12, 0.08)
+    return tr.render(0.35)
+
+
 def sfx_snow_step():
     """Хруст снега под ногой."""
     L = int(0.16 * SR); t = np.arange(L) / SR
@@ -911,7 +942,7 @@ def build():
              "m_campfire": theme_campfire, "m_bottles": theme_bottles,
              "m_city": theme_city, "m_boss": theme_boss, "m_bazaar": theme_bazaar, "m_fortress": theme_fortress,
              "m_cellar": theme_cellar, "m_snow": theme_snow, "m_source": theme_source, "m_dawn": theme_dawn,
-             "m_joy": theme_joy}
+             "m_joy": theme_joy, "m_credits": theme_credits}
     import sys
     only = next((a.split("=", 1)[1].split(",") for a in sys.argv if a.startswith("--only=")), None)
     if only:   # перегенерировать только указанные файлы
