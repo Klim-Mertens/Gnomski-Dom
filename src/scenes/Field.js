@@ -479,15 +479,17 @@ export class FieldScene extends Phaser.Scene {
     }
   }
 
+  bossMusic() { return 'm_boss'; }   // у босса может быть своя тема
+
   updateMusic(time) {
     if (time < this.nextMusicCheck) return;
     this.nextMusicCheck = time + 400;
     const p = this.player;
-    const fight = this.enemies.getChildren().some((e) => e.state !== 'idle'
+    const fight = this.enemies.getChildren().some((e) => e.state !== 'idle' && (e.state !== 'intro' || this.bossBar)
       && Phaser.Math.Distance.Between(e.x, e.y, p.x, p.y) < 260);
     let key = this.musicMode;
-    if (fight) { key = this.bossBar ? 'm_boss' : 'm_battle'; this.calmSince = time; }
-    else if ((this.musicMode !== 'm_battle' && this.musicMode !== 'm_boss') || time - this.calmSince > 3500) key = this.calmMusic();
+    if (fight) { key = this.bossBar ? this.bossMusic() : 'm_battle'; this.calmSince = time; }
+    else if ((this.musicMode !== 'm_battle' && this.musicMode !== this.bossMusic()) || time - this.calmSince > 3500) key = this.calmMusic();
     if (key !== this.musicMode) {
       this.musicMode = key;
       audio(this.game).music(key, this, key === 'm_battle' ? 600 : 2000);

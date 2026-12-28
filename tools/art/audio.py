@@ -931,28 +931,92 @@ def sfx_wind_gust():
 
 
 def theme_joy():
-    """Город, где запрещено грустить: карусельный вальс, 3/4, 132 BPM. До мажор, но с фальшивыми нотами — веселье из-под палки."""
-    tr = Track(132, 32, 3)
-    prog = [["C3", "E4", "G4"], ["G2", "D4", "F4"], ["C3", "E4", "G4"], ["A2", "C4", "E4"],
-            ["F2", "A3", "C4"], ["C3", "E4", "G4"], ["G2", "B3", "F4"], ["C3", "D#4", "G4"]]
-    for bar in range(32):
-        r, *up = [n(x) for x in prog[bar % 8]]
-        b = bar * 3
-        tr.note(bass, b, 0.7, r, 0.55)
-        for k in (1, 2):
-            tr.chord(lambda f, dur: lead(f, dur, 0.5), b + k, 0.25, up, 0.22)
-            tr.add(b + k, hat(0.04), 0.2)
-        if bar % 8 == 7:
-            tr.note(_bell, b + 1, 2, n("F#5"), 0.18)      # кривая нота: шарманка сбилась
-    tune = [(0, "G5", 1), (1, "E5", 1), (2, "G5", 1), (3, "F5", 1), (4, "D5", 1), (5, "B4", 1), (6, "E5", 1), (7, "G5", 1), (8, "C6", 1),
-            (9, "A5", 2), (11, "G5", 1), (12, "F5", 1), (13, "A5", 1), (14, "C6", 1), (15, "B5", 1), (16, "G5", 1), (17, "E5", 1),
-            (18, "D5", 1), (19, "F5", 1), (20, "G#5", 1), (21, "G5", 2.6)]
-    for start, inst, v in ((0, _bell, 0.3), (24, flute, 0.5), (48, _bell, 0.32), (72, flute, 0.5)):
-        for b, name, d in tune:
-            tr.note(inst, start + b, d * 0.95, n(name), v)
-            if start == 72:
-                tr.note(_bell, start + b, d, n(name) - 12, 0.16)
-    return tr.render(0.35)
+    """Площадь перед речью: парад по приказу. Соль минор, 84 BPM: строевой барабан, гул хора,
+    заводная шкатулка улыбается в мажоре, а под ней минор. Каждые восемь тактов завод кончается."""
+    tr = Track(84, 24)
+    prog = [("G1", "G3 A#3 D4"), ("G1", "G3 A#3 D4"), ("D#2", "G3 A#3 D#4"), ("D2", "F#3 A3 D4"),
+            ("C2", "G3 C4 D#4"), ("G1", "G3 A#3 D4"), ("G#1", "G#3 C4 D#4"), ("D2", "F#3 C4 D4")]
+    box = [(0, "D5", .5), (.5, "G5", .5), (1, "B5", 1), (2.5, "A5", .5), (3, "G5", 1), (4, "D5", .5), (4.5, "G5", .5), (5, "A#5", 1.5),
+           (8, "D#5", .5), (8.5, "G5", .5), (9, "A#5", 1), (10.5, "A5", .5), (11, "G5", .5), (12, "F#5", 1), (13, "A5", .5), (13.5, "D5", 1.5),
+           (16, "C5", .5), (16.5, "D#5", .5), (17, "G5", 1), (18.5, "F5", .5), (19, "D#5", .5), (20, "D5", 1), (21, "B5", 1.5),
+           (24, "C6", .5), (24.5, "G#5", .5), (25, "D#5", 1.5)]
+    for bar in range(24):
+        root, up = prog[bar % 8]; b0, up = bar * 4, [n(x) for x in up.split()]
+        tr.chord(choir, b0, 4.2, up, 0.5 if bar >= 8 else 0.3)
+        tr.note(bass, b0, 1.2, n(root) + 12, 0.5); tr.note(bass, b0 + 2, 0.8, n(root) + 12, 0.4)
+        tr.add(b0, taiko(), 0.5); tr.add(b0 + 2, taiko(), 0.3)
+        if bar >= 4:                                              # строевая дробь
+            for bt, v in ((1, .3), (1.5, .14), (1.75, .16), (3, .3), (3.25, .12), (3.5, .16), (3.75, .22)):
+                tr.add(b0 + bt, snare(0.12), v)
+    for rep in range(3):
+        for bt, name, d in box:
+            tr.note(_bell, rep * 32 + bt, d + 0.8, n(name), 0.3)
+            if rep == 2:
+                tr.note(_bell, rep * 32 + bt, d + 0.4, n(name) - 13, 0.07)     # вторая шкатулка, расстроенная
+        for k, m in enumerate((86, 85, 82, 78, 73)):              # завод кончается: ноты всё реже и ниже
+            tr.note(_bell, rep * 32 + 28 + k * 0.45 + k * k * 0.09, 1.2, m, 0.2 - k * 0.02)
+    return tr.render(0.4)
+
+
+def _organ(f, dur):
+    """Ярмарочный орган: трубы октавами и квинтой, частая дрожь."""
+    L = int(dur * SR); t = np.arange(L) / SR
+    x = sum(g * np.sin(2 * np.pi * f * h * t) for h, g in ((1, 1), (2, .6), (3, .35), (4, .3), (6, .12)))
+    return np.tanh(x * 0.9) * (1 + 0.18 * np.sin(2 * np.pi * 7 * t)) * env(L, a=0.008, d=0.08, s=0.8, r=0.04) * 0.13
+
+
+def _fuzz(f, dur):
+    """Перегруженный бас-риф: пила с квинтой через насыщение."""
+    L = int(dur * SR); t = np.arange(L) / SR
+    x = np.tanh((saw(f, t) + 0.7 * saw(f * 1.498, t) + 0.5 * saw(f * 2.005, t)) * 2.2)
+    return lp(x, 2200) * env(L, a=0.003, d=0.1, s=0.7, r=0.03) * 0.17
+
+
+def theme_inq():
+    """Бой с Инквизитором Счастья: до-диез минор гармонический, 148 BPM. Взбесившаяся ярмарка:
+    перегруженный риф, ярмарочное «ум-па», орган с хохочущими хроматическими пассажами."""
+    tr = Track(148, 40)
+    prog = [("C#2", (0, 3, 7)), ("C#2", (0, 3, 7)), ("A1", (0, 4, 7)), ("G#1", (0, 4, 10)),
+            ("C#2", (0, 3, 7)), ("F#1", (0, 3, 7)), ("D2", (0, 4, 7)), ("G#1", (0, 4, 10))]
+    tune = [(0, "C#5", .5), (.5, "D#5", .5), (1, "E5", 1), (2, "C#5", .5), (2.5, "E5", .5), (3, "G#5", 1),
+            (4, "A5", .5), (4.5, "G#5", .5), (5, "G5", .5), (5.5, "G#5", 1), (7, "E5", 1),
+            (8, "C#5", .5), (8.5, "E5", .5), (9, "A5", 1), (10, "G#5", .5), (10.5, "F#5", .5), (11, "E5", 1), (12, "D#5", 1), (13, "C5", 1), (14, "G#4", 1.5),
+            (16, "C#5", .5), (16.5, "D#5", .5), (17, "E5", 1), (18, "G#5", .5), (18.5, "C#6", 1), (20, "B5", .5), (20.5, "A5", .5), (21, "F#5", 1), (22, "A5", 1.5),
+            (24, "D5", .5), (24.5, "F#5", .5), (25, "A5", 1), (26, "D6", 1), (27, "C#6", .5), (27.5, "C6", 2), (30, "G#5", 1.5)]
+    for bar in range(40):
+        root, iv = prog[bar % 8]; r, b0 = n(root), bar * 4
+        calm = 24 <= bar < 28                                     # передышка: только шкатулка и шаги, потом удар
+        if calm:
+            tr.note(bass, b0, 3.8, r + 12, 0.3); tr.chord(choir, b0, 4.1, [r + 36 + i for i in iv], 0.25)
+            tr.add(b0, taiko(), 0.5); tr.add(b0 + 2.5, taiko(), 0.3)
+        else:
+            for bt, k, d in ((0, 0, .4), (.5, 0, .2), (.75, 0, .2), (1, 12, .4), (1.5, 0, .4), (2, 0, .4), (2.5, 0, .2), (2.75, 0, .2), (3, 13 if bar % 2 else 10, .4), (3.5, 7, .4)):
+                tr.note(_fuzz, b0 + bt, d, r + k + 12, 0.62)
+            for k in (1, 2, 3, 4):                                # «па» на слабую долю
+                tr.chord(_organ, b0 + k - 0.5, 0.2, [r + 36 + i - (12 if r + 36 + i > 72 else 0) for i in iv], 0.3)
+            for k in (0, .75, 2, 2.5):
+                tr.add(b0 + k, kick(0.22), 0.5)
+            for k in (1, 3):
+                tr.add(b0 + k, snare(0.2), 0.7)
+            for i in range(8):
+                tr.add(b0 + i / 2, hat(0.04, open_=i % 4 == 3), 0.4 if i % 2 else 0.25)
+        if bar % 8 == 7:                                          # сбивка
+            for i in range(8):
+                tr.add(b0 + 2 + i / 4, snare(0.1), 0.25 + i * 0.05)
+        if bar % 8 == 0 and bar:
+            tr.add(b0, taiko(), 0.9)
+    for start, inst, up, v in ((16, _organ, 0, 0.95), (48, _organ, 0, 0.95), (80, lead, 12, 0.6), (112, _organ, 0, 1.0), (112, lead, 12, 0.35), (128, _organ, 0, 1.0)):
+        for bt, name, d in tune:
+            if start + bt >= 160 or (start == 48 and bt >= 32) or (start == 80 and bt >= 16) or (start == 112 and bt >= 16):
+                continue
+            tr.note(inst, start + bt, d * 0.92, n(name) + up, v)
+    for bt, name, d in tune[:20]:                                 # в передышке тему играет шкатулка
+        tr.note(_bell, 96 + bt, d + 0.5, n(name) + 12, 0.28)
+    for b0 in (12, 44, 76, 108, 156):                             # «ха-ха-ха»: орган хохочет вниз по полутонам
+        for k in range(8):
+            tr.note(_organ, b0 + 2 + k / 4, 0.16, 85 - k * 2 + (k % 2) * 3, 0.55)
+    x = tr.render(0.16)
+    return np.tanh(x / x.std() * 0.2)                             # прижать пики барабанов: громкость наравне с другими боями
 
 
 def sfx_laugh():
@@ -972,7 +1036,7 @@ def build():
              "m_campfire": theme_campfire, "m_bottles": theme_bottles,
              "m_city": theme_city, "m_boss": theme_boss, "m_bazaar": theme_bazaar, "m_fortress": theme_fortress,
              "m_cellar": theme_cellar, "m_snow": theme_snow, "m_source": theme_source, "m_dawn": theme_dawn,
-             "m_joy": theme_joy, "m_credits": theme_credits}
+             "m_joy": theme_joy, "m_inq": theme_inq, "m_credits": theme_credits}
     import sys
     only = next((a.split("=", 1)[1].split(",") for a in sys.argv if a.startswith("--only=")), None)
     if only:   # перегенерировать только указанные файлы
