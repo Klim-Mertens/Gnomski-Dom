@@ -123,7 +123,7 @@ export const JoyFinaleMixin = {
     this.tweens.add({ targets: g, scale: 1.6, duration: 3600, ease: 'Sine.inOut' });
     this.time.delayedCall(4000, () => this.playScript(FINALE.grown, () => this.philosophyCard(FINALE.phrase, () => {
       this.saveData.flags.finale = true; save(this.saveData);
-      this.leaveTo('Chapter', { chapter: 'epilogue', next: 'Ending', part: 'joy' });
+      this.leaveTo('Chapter', { chapter: 'epilogue', next: 'Credits', part: 'joy' });
     }), true));
   },
 };

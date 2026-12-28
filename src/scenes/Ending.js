@@ -17,7 +17,7 @@ export class EndingScene extends Phaser.Scene {
   create() {
     const W = this.scale.width, H = this.scale.height, { stats: s, flags: f, level } = this.save;
     const T = this.joy ? { ...ENDING, ...ENDING_JOY } : ENDING;
-    audio(this.game).music('m_dawn', this, 1500);
+    if (!this.joy || !audio(this.game).currentKey?.endsWith('m_credits')) audio(this.game).music('m_dawn', this, 1500);   // музыка титров доигрывает на карточке
     this.land = buildLandscape(this, 0, this.joy ? 'city' : 'snow');
     this.panT = 0;
     this.add.rectangle(0, 0, W, H, 0x0a0710, 0.62).setOrigin(0);

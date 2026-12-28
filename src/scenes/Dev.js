@@ -56,6 +56,7 @@ const POINTS = [
   { group: 'Глава VIII. Инквизитор Счастья' },
   { label: 'Площадь: речь и босс', flags: 'ch8Seen', scene: 'Joy', entry: 'forest' },
   { label: 'Финал: король выходит из замка', flags: 'inqDone', scene: 'Joy', entry: 'start' },
+  { label: 'Титры', flags: 'finale', scene: 'Credits', part: 'joy' },
   { label: 'Живой город после финала', flags: 'finale', scene: 'City', entry: 'joy' },
   { group: 'Заставки глав' },
   ...['city', 'fortress', 'hut', 'cellar', 'snow', 'source', 'joy', 'epilogue'].map((ch) => ({
@@ -63,7 +64,7 @@ const POINTS = [
     chapter: ch,
     flags: { city: 'bottlesDone', fortress: 'bazaarDone', hut: 'hknightDone', cellar: 'truffleShown', snow: 'cellarDone', source: 'snowDone', joy: 'sourceDone', epilogue: 'finale' }[ch],
     scene: 'Chapter',
-    next: { city: 'City', fortress: 'Fortress', hut: 'Forest', cellar: 'City', snow: 'Snow', source: 'Source', joy: 'Joy', epilogue: 'Ending' }[ch],
+    next: { city: 'City', fortress: 'Fortress', hut: 'Forest', cellar: 'City', snow: 'Snow', source: 'Source', joy: 'Joy', epilogue: 'Credits' }[ch],
     entry: { city: 'forest', fortress: 'city', hut: 'retreat', cellar: 'forest', snow: 'forest', source: 'forest', joy: 'forest' }[ch],
     part: ch === 'epilogue' ? 'joy' : undefined,
   })),
@@ -157,7 +158,7 @@ export class DevScene extends Phaser.Scene {
       // действие — когда локация построится и герой появится
       target.events.once('create', () => target.time.delayedCall(300, () => p.then(target)));
     }
-    const payload = p.chapter ? { chapter: p.chapter, next: p.next, entry: p.entry, part: p.part, save: data } : { save: data, entry: p.entry };
+    const payload = p.chapter ? { chapter: p.chapter, next: p.next, entry: p.entry, part: p.part, save: data } : { save: data, entry: p.entry, part: p.part };
     this.scene.start(p.scene, payload);
   }
 
