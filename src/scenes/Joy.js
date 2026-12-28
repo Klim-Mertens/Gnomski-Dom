@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { CityScene } from './City.js';
 import { Smile, Masks } from '../systems/smile.js';
 import { JoyBossMixin } from './joyBoss.js';
+import { audio } from '../systems/audio.js';
 import { JoyFinaleMixin } from './joyFinale.js';
 
 // Глава VIII: площадь Остенграда в день, когда запретили грустить.
@@ -19,7 +20,15 @@ export class JoyScene extends CityScene {
 
   spawnPoint() { return { x: 800, y: 690 }; }
   respawnPoint() { return { x: 800, y: 690 }; }
-  calmMusic() { return this.finaleOn ? 'm_dawn' : this.boss ? null : 'm_joy'; }
+  calmMusic() { return this.finaleOn ? 'm_dawn' : this.boss && this.boss.state !== 'intro' ? null : 'm_joy'; }
+  bossMusic() { return 'm_inq'; }
+
+  // С каждой фазой босса его тема играет быстрее и выше
+  updateMusic(time) {
+    super.updateMusic(time);
+    const a = audio(this.game), rate = [1, 1.05, 1.1][(this.boss?.phase || 1) - 1];
+    if (a.currentKey === 'm_inq' && a.current.rate !== rate) a.current.setRate(rate);
+  }
 
   mapMarkers() {
     const m = [{ id: 'stage', x: CENTER.x, y: CENTER.y + 60, label: 'Площадь', color: '#ffe0a0' }];
