@@ -77,7 +77,7 @@ export class CellarScene extends Phaser.Scene {
     this.keys = this.input.keyboard.addKeys({ up: K.W, down: K.S, left: K.A, right: K.D, up2: K.UP, down2: K.DOWN, left2: K.LEFT, right2: K.RIGHT, use: K.E });
     this.input.keyboard.on('keydown', (e) => {
       if (e.repeat) return;
-      if (this.dialogue.active) { if (e.code === 'Space' || e.code === 'Enter') this.dialogue.next(); return; }
+      if (this.dialogue.active) { if (e.code === 'Space' || e.code === 'Enter') { if (!e.repeat) this.dialogue.next(); } else if (e.code === 'KeyL') this.dialogue.skip(); return; }
       if (this.state === 'rules' && (e.code === 'Space' || e.code === 'Enter')) return this.startRound();
       if (this.state === 'result' && (e.code === 'Space' || e.code === 'Enter')) return this.exit();
       if (this.state === 'result' && e.code === 'KeyR') return this.again();

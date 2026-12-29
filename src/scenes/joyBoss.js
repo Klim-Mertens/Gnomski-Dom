@@ -6,12 +6,14 @@ import { JOY } from '../data/joyTexts.js';
 import { headAt } from '../systems/smile.js';
 
 // Инквизитор Счастья. Ровная площадь в кольце огня.
-// Кольца смеха: золотое встречай улыбкой (держи E), синее (третья фаза) — без неё. Магия Эдрика его почти не берёт.
+// Кольца смеха: золотое встречай улыбкой (держи E), синее (со второй фазы) — без неё. В третьей фазе круг огня сжимается. Магия Эдрика его почти не берёт.
 const C = { x: 800, y: 600 }, RX = 262, RY = 150;     // арена — эллипс
-const LAUGH_EVERY = [10500, 9500, 8500];              // пауза между приступами смеха по фазам, мс
-const RING_MS = 1500, RING_R = 440, GAP_MS = 850;     // кольцо: сколько летит, докуда, пауза между кольцами
+const LAUGH_EVERY = [9500, 8500, 7500];              // пауза между приступами смеха по фазам, мс
+const RING_MS = 1500, RING_R = 440, GAP_MS = [900, 820, 720];     // кольцо: сколько летит, докуда, пауза между кольцами
 const GOLD = 0xffd050, BLUE = 0x60a0ff;
 const FAN = { len: 150, half: 0.5 };
+const SHRINK = 0.78;                                  // во сколько раз сжимается арена в третьей фазе
+const DASH = { len: 250, ms: 330, r: 34 };
 
 // Сектор на земле, куда сейчас ударит огонь
 function drawCone(g, w, color, alpha) {
@@ -22,7 +24,7 @@ function drawCone(g, w, color, alpha) {
 const pick = (a) => Phaser.Utils.Array.GetRandom(a);
 
 export const JoyBossMixin = {
-  initBoss() { this.rotPools = []; this.rings = []; this.nextLaugh = 0; this.nextCheer = Infinity; this.arena = null; },
+  initBoss() { this.rotPools = []; this.rings = []; this.nextLaugh = 0; this.nextCheer = Infinity; this.arena = null; this.arenaK = 1; },
 
   // retry — сцена открыта заново на этом месте: речь покороче
   startInquisitor(retry) {
@@ -86,8 +88,8 @@ export const JoyBossMixin = {
     // вся площадь почти целиком влезает в кадр: босс не прячется за краем экрана
     this.cameras.main.setBounds(C.x - 285, C.y - 215, 570, 380);
     this.arena = this.add.particles(C.x, C.y, 'px', { speedY: { min: -40, max: -14 }, lifespan: 700, scale: { start: 2.4, end: 0 }, tint: [0xffe080, 0xff9030, 0xff5020], blendMode: 'ADD', quantity: 3, frequency: 16,
-      emitZone: { type: 'random', source: { getRandomPoint: (pt) => { const a = Math.random() * Math.PI * 2; pt.x = Math.cos(a) * (RX + 10); pt.y = Math.sin(a) * (RY + 8); return pt; } } } }).setDepth(4000);
-    this.add.ellipse(C.x, C.y, RX * 2 + 24, RY * 2 + 18, 0xff8030, 0.07).setStrokeStyle(2, 0xff9040, 0.35).setDepth(-5);
+      emitZone: { type: 'random', source: { getRandomPoint: (pt) => { const a = Math.random() * Math.PI * 2; pt.x = Math.cos(a) * (RX * this.arenaK + 10); pt.y = Math.sin(a) * (RY * this.arenaK + 8); return pt; } } } }).setDepth(4000);
+    this.arenaEdge = this.add.ellipse(C.x, C.y, RX * 2 + 24, RY * 2 + 18, 0xff8030, 0.07).setStrokeStyle(2, 0xff9040, 0.35).setDepth(-5);
     this.keepInside(this.player);
   },
 
@@ -96,12 +98,20 @@ export const JoyBossMixin = {
   },
 
   keepInside(s) {
-    const dx = (s.x - C.x) / RX, dy = (s.y - C.y) / RY, d = Math.hypot(dx, dy);
+    const rx = RX * this.arenaK, ry = RY * this.arenaK;
+    const dx = (s.x - C.x) / rx, dy = (s.y - C.y) / ry, d = Math.hypot(dx, dy);
     if (d <= 1) return;
-    s.setPosition(C.x + (dx / d) * RX, C.y + (dy / d) * RY);   // скорость не трогаем: вдоль края можно скользить
+    s.setPosition(C.x + (dx / d) * rx, C.y + (dy / d) * ry);   // скорость не трогаем: вдоль края можно скользить
+  },
+
+  // Круг огня сжимается (k < 1) или возвращается к полному (k = 1)
+  resizeArena(k, ms) {
+    this.tweens.killTweensOf(this);   // у самой сцены других твинов нет
+    this.tweens.add({ targets: this, arenaK: k, duration: ms, ease: 'Sine.inOut', onUpdate: () => this.arenaEdge?.setScale(this.arenaK) });
   },
 
   restartBoss() {
+    this.resizeArena(1, 300);
     this.clearPoolsJoy(); this.rings.forEach((r) => r.img.destroy()); this.rings = [];
     this.boss?.fire?.destroy();
     this.nextLaugh = 0; this.busy = true;
@@ -133,7 +143,7 @@ export const JoyBossMixin = {
     this.announce(...(e.phase === 2 ? JOY.phase2 : JOY.phase3));
     this.sfx('s_laugh', { volume: 1, rate: e.phase === 2 ? 1.1 : 0.8 });
     this.burst(headAt(e).x, headAt(e).y, 24, [0xfff8e8, 0xffffff, 0xd0c8c0]);
-    if (e.phase === 3) { e.baseTint = 0xffc8a8; e.setTint(e.baseTint); }
+    if (e.phase === 3) { this.resizeArena(SHRINK, 3500); e.baseTint = 0xffc8a8; e.setTint(e.baseTint); }
     e.fire.frequency = e.phase === 2 ? 30 : 14;
     this.nextLaugh = Math.min(this.nextLaugh, this.time.now + 5500);   // успеть прочитать, что изменилось
   },
@@ -153,7 +163,7 @@ export const JoyBossMixin = {
       onComplete: () => {
         b.destroy();
         if (this.dead || this.leaving) return;
-        const heal = Math.round(this.d.maxHp * 0.35);
+        const heal = Math.round(this.d.maxHp * 0.25);
         this.st.hp = Math.min(this.d.maxHp, this.st.hp + heal);
         this.floatText(p.x, p.y - 70, `+${heal}`, '#6ff0e0', 11); this.sfx('s_heal', { volume: 0.7 });
       } });
@@ -180,9 +190,10 @@ export const JoyBossMixin = {
     this.clearAnnounce?.();
     e.state = 'laugh'; e.rooted = true; e.comboQ = []; e.setVelocity(0); this.untint(e);
     e.play('inquisitor_idle');
-    const kinds = ph === 1 ? ['gold'] : ph === 2 ? ['gold', 'gold'] : Phaser.Utils.Array.Shuffle(['gold', 'blue', Math.random() < 0.5 ? 'gold' : 'blue']);
-    const warn = [1300, 1100, 1000][ph - 1];
-    kinds.forEach((kind, i) => this.time.delayedCall(i * GAP_MS, () => {
+    const kinds = ph === 1 ? ['gold', 'gold'] : Phaser.Utils.Array.Shuffle(ph === 2 ? ['gold', 'blue'] : ['gold', 'blue', Math.random() < 0.5 ? 'gold' : 'blue']);
+    const warn = [1200, 1050, 900][ph - 1], gap = GAP_MS[ph - 1];
+    if (ph === 3) this.fireRain(e, this.player, 3, 60);   // улыбаться приходится на бегу
+    kinds.forEach((kind, i) => this.time.delayedCall(i * gap, () => {
       if (!e.active || e.hp <= 0 || this.dead) return;
       const gold = kind === 'gold', col = gold ? GOLD : BLUE;
       // подсказка: цвет и слово, потом само кольцо
@@ -197,7 +208,7 @@ export const JoyBossMixin = {
         this.rings.push({ kind, x: e.x, y: e.y, t0: this.time.now, done: false, dmg: e.dmg || 12, img: this.add.graphics().setDepth(-2) });
       });
     }));
-    this.time.delayedCall(warn + (kinds.length - 1) * GAP_MS + 500, () => {
+    this.time.delayedCall(warn + (kinds.length - 1) * gap + 500, () => {
       if (!e.active || e.hp <= 0 || e.state !== 'laugh') return;
       e.rooted = false; e.state = 'recover'; e.until = this.time.now + 500;
       this.nextLaugh = this.time.now + LAUGH_EVERY[ph - 1];
@@ -243,6 +254,8 @@ export const JoyBossMixin = {
     else if (move === 'balls') this.inqBalls(e, tg, time);
     else if (move === 'rain') this.inqRain(e, tg, time);
     else if (move === 'happy') this.inqHappy(e, time);
+    else if (move === 'dash') this.inqDash(e, tg);
+    else if (move === 'whirl') this.inqWhirl(e, time);
     else return false;
     return true;
   },
@@ -286,9 +299,13 @@ export const JoyBossMixin = {
   // Огонь с неба: круг показывает, куда упадёт, потом там горит
   inqRain(e, tg, time) {
     e.state = 'recover'; e.until = time + 900;
-    const n = e.phase >= 3 ? 6 : 4;
+    this.fireRain(e, tg, e.phase >= 3 ? 7 : 5, 110);
+    this.time.delayedCall(650, () => this.nextStrike(e));
+  },
+
+  fireRain(e, tg, n, spread) {
     for (let k = 0; k < n; k++) {
-      const s = { x: tg.x + (k ? Phaser.Math.Between(-110, 110) : 0), y: tg.y + (k ? Phaser.Math.Between(-66, 66) : 0) };
+      const s = { x: tg.x + (k ? Phaser.Math.Between(-spread, spread) : 0), y: tg.y + (k ? Phaser.Math.Between(-spread * 0.6, spread * 0.6) : 0) };
       const mark = this.add.ellipse(s.x, s.y, 58, 27, 0xff5a4a, 0.25).setStrokeStyle(1, 0xff8a7a, 0.9).setDepth(-3);
       const ball = this.add.image(s.x, s.y - 180, 'glow').setTint(0xff9a3a).setScale(0.55).setBlendMode('ADD').setDepth(9000).setAlpha(0);
       this.tweens.add({ targets: ball, y: s.y, alpha: 1, duration: 900, delay: k * 110, ease: 'Quad.in', onComplete: () => {
@@ -299,15 +316,53 @@ export const JoyBossMixin = {
         this.addPoolJoy(s.x, s.y, 25);
       } });
     }
-    this.time.delayedCall(650, () => this.nextStrike(e));
+  },
+
+  // Рывок сквозь героя: полоса на земле, потом он пролетает по ней и оставляет огонь. Уходи вбок или перекатом.
+  inqDash(e, tg) {
+    e.state = 'dash'; e.setVelocity(0);
+    const x0 = e.x, y0 = e.y, a = Phaser.Math.Angle.Between(x0, y0, tg.x, tg.y);
+    const g = this.add.graphics({ x: x0, y: y0 }).setRotation(a).setDepth(-3);
+    g.fillStyle(0xff4030, 0.26).fillRect(0, -DASH.r * 0.6, DASH.len, DASH.r * 1.2).lineStyle(1, 0xff7060, 0.8).strokeRect(0, -DASH.r * 0.6, DASH.len, DASH.r * 1.2);
+    e.setFlipX(tg.x < x0);
+    this.time.delayedCall(560 * (e.windMul || 1), () => {
+      g.destroy();
+      if (!e.active || e.hp <= 0) return;
+      this.sfx('s_swing_heavy', { volume: 0.9, rate: 0.7 }); this.sfx('s_fire', { volume: 0.6, rate: 1.5 });
+      let hit = false, dropped = 0;
+      this.tweens.addCounter({ from: 0, to: 1, duration: DASH.ms, onUpdate: (tw) => {
+        if (!e.active || e.hp <= 0) return;
+        const t = tw.getValue(), p = this.player;
+        e.setPosition(x0 + Math.cos(a) * DASH.len * t, y0 + Math.sin(a) * DASH.len * t); this.keepInside(e);
+        if (!hit && Phaser.Math.Distance.Between(e.x, e.y, p.x, p.y) < DASH.r) { hit = true; this.hurtPlayer(e.dmg * 1.2, e); }
+        if (t > (dropped + 1) * 0.3 && dropped < 3) { dropped++; this.addPoolJoy(e.x, e.y, 20); }
+      }, onComplete: () => {
+        if (!e.active || e.hp <= 0) return;
+        e.state = 'recover'; e.until = this.time.now + 700;
+        this.nextStrike(e);
+      } });
+    });
+  },
+
+  // Огненная карусель: шары разлетаются во все стороны, каждый залп повёрнут. Стой между лучами.
+  inqWhirl(e, time) {
+    const volleys = e.phase >= 3 ? 5 : 4, rays = 9, turn = Math.random() < 0.5 ? 0.23 : -0.23, a0 = Math.random() * Math.PI;
+    e.state = 'recover'; e.until = time + 400 + volleys * 300;
+    this.sfx('s_laugh', { volume: 0.6, rate: 1.25 });
+    for (let v = 0; v < volleys; v++) this.time.delayedCall(200 + v * 300, () => {
+      if (!e.active || e.hp <= 0 || this.dead) return;
+      this.sfx('s_throw', { volume: 0.5, rate: 0.8 });
+      for (let i = 0; i < rays; i++) this.spawnProjectile({ x: e.x, y: e.y - 40, ang: a0 + v * turn + (i / rays) * Math.PI * 2, speed: 125, dmg: e.dmg * 0.65, owner: 'enemy', tex: 'glow', scale: 0.34, add: true, tint: 0xffb040, trail: [0xffe080, 0xff8020], life: 2600 });
+    });
+    this.time.delayedCall(300 + volleys * 300, () => this.nextStrike(e));
   },
 
   inqHappy(e, time) {
     e.state = 'recover'; e.until = time + 900;
     this.sfx('s_laugh', { volume: 0.6, rate: 1.4 });
     const alive = this.enemies.getChildren().filter((k) => k.add && k.active).length;
-    for (let k = 0; k < Math.min(2, 3 - alive); k++) {
-      const a = Math.random() * Math.PI * 2, h = this.spawnEnemy('happy', C.x + Math.cos(a) * RX * 0.9, C.y + Math.sin(a) * RY * 0.9);
+    for (let k = 0; k < Math.min(2, (e.phase >= 3 ? 4 : 3) - alive); k++) {
+      const a = Math.random() * Math.PI * 2, h = this.spawnEnemy('happy', C.x + Math.cos(a) * RX * 0.9 * this.arenaK, C.y + Math.sin(a) * RY * 0.9 * this.arenaK);
       h.add = true; h.hp = h.maxHp = Math.round(h.maxHp * 0.7); h.sight = 900; h.state = 'chase'; h.target = this.player;
       this.masks.add(h); this.burst(h.x, h.y - 20, 12, [0xf0c850, 0xffffff]);
     }

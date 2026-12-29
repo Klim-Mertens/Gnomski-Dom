@@ -43,6 +43,7 @@ export class ChapterScene extends Phaser.Scene {
     this.time.delayedCall(2200, next);
     this.input.keyboard.on('keydown-SPACE', () => this.finish());
     this.input.keyboard.on('keydown-ENTER', () => this.finish());
+    this.input.keyboard.on('keydown-L', () => this.finish());
   }
 
   update(_t, dt) {

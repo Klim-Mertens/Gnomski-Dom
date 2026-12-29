@@ -207,30 +207,6 @@ def write_mp3(x, name, quality=5):
 
 
 # ---------------- МУЗЫКА ----------------
-def theme_title():
-    """Главная тема: ре минор, хор и барабаны тайко — эпично и грустно."""
-    tr = Track(72, 16)
-    prog = [["D3", "F3", "A3", "D4"], ["Bb2", "D3", "F3", "Bb3"], ["F2", "A2", "C3", "F3"], ["C3", "E3", "G3", "C4"],
-            ["D3", "F3", "A3", "D4"], ["Bb2", "D3", "F3", "Bb3"], ["G2", "Bb2", "D3", "G3"], ["A2", "C#3", "E3", "A3"]]
-    for bar in range(16):
-        ch = prog[bar % 8]
-        tr.chord(choir, bar * 4, 4.2, [n(x) for x in ch], 1.0)
-        tr.note(bass, bar * 4, 3.5, n(ch[0]) - 12, 0.6)
-        tr.add(bar * 4, taiko(), 0.8)
-        tr.add(bar * 4 + 2.5, taiko(), 0.45)
-        tr.add(bar * 4 + 3, taiko(), 0.6)
-        if bar % 4 == 3:
-            for k in range(4):
-                tr.add(bar * 4 + 3 + k * 0.25, taiko(0.4), 0.3 + k * 0.1)
-    mel = [("D5", 2), ("F5", 1), ("E5", 1), ("D5", 2), ("A4", 2), ("Bb4", 1.5), ("C5", 0.5), ("D5", 1), ("F5", 1), ("E5", 4),
-           ("D5", 2), ("F5", 1), ("G5", 1), ("A5", 3), ("G5", 1), ("F5", 1.5), ("E5", 0.5), ("D5", 1), ("C#5", 1), ("D5", 4)]
-    beat = 16
-    for name, d in mel:
-        tr.note(lead, beat, d * 0.95, n(name), 1.0, duty=0.3)
-        beat += d
-    return tr.render(0.45)
-
-
 def theme_forest():
     """Лес Хмарь: ля дорийский, треугольные арпеджио, флейта и мягкий свинг."""
     tr = Track(84, 16)
@@ -1032,7 +1008,7 @@ def sfx_laugh():
 
 
 def build():
-    music = {"m_title": theme_title, "m_forest": theme_forest, "m_battle": theme_battle,
+    music = {"m_forest": theme_forest, "m_battle": theme_battle,
              "m_campfire": theme_campfire, "m_bottles": theme_bottles,
              "m_city": theme_city, "m_boss": theme_boss, "m_bazaar": theme_bazaar, "m_fortress": theme_fortress,
              "m_cellar": theme_cellar, "m_snow": theme_snow, "m_source": theme_source, "m_dawn": theme_dawn,

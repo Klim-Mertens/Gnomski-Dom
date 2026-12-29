@@ -15,13 +15,13 @@ const SLED = { x: 540, y: 480 };
 const GUARDS = [['soldier', 330, 400], ['soldier', 640, 400], ['soldier', 480, 390], ['archer', 250, 330], ['archer', 730, 340], ['hollow', 400, 300], ['hollow', 570, 300]];
 // Гнилой Лось: фаза под каждого героя. from — с какой доли здоровья, mul — сколько урона проходит от каждого вида оружия.
 const MOOSE_PHASES = [
-  { from: 1, mul: { melee: 1.15, arrow: 0.12, magic: 0.12 }, speed: 0.9, wind: 1.1, rec: 1.5, color: 0xe8dcc0 },     // ближний бой
-  { from: 2 / 3, mul: { melee: 0.25, arrow: 0.35, magic: 1.1 }, speed: 1.1, wind: 0.9, rec: 0.9, color: 0xff8a2a },   // магия издалека
+  { from: 1, mul: { melee: 1.15, arrow: 0.12, magic: 0.12 }, speed: 1, wind: 1, rec: 1.1, color: 0xe8dcc0 },     // ближний бой
+  { from: 2 / 3, mul: { melee: 0.25, arrow: 0.35, magic: 1.1 }, speed: 1.2, wind: 0.85, rec: 0.7, color: 0xff8a2a },   // магия издалека
   { from: 1 / 3, mul: { melee: 0.6, arrow: 1.6, magic: 0.6 }, speed: 1, wind: 1, rec: 1, color: 0x9aff70 },           // лук (когда щит сбит)
 ];
 const PERCH = { x: 480, y: 420 };          // где Лось встаёт в третьей фазе — чистое место южнее родника
-const SHROOMS = 4;                         // сколько грибов в щите
-const OPEN_MS = 6500;                      // сколько он открыт, когда щит сбит
+const SHROOMS = 5;                         // сколько грибов в щите
+const OPEN_MS = 5500;                      // сколько он открыт, когда щит сбит
 const DAWN = 0xfff0e0;                     // цвет воздуха, когда Исток очищен
 const POOL_MS = 7000;                      // сколько живёт лужа Гнили после топота
 
@@ -269,7 +269,7 @@ export class SourceScene extends FieldScene {
     this.sfx('s_growl', { volume: 1, rate: 0.4 });
     cam.shake(900, 0.008);
     const e = this.spawnEnemy('moose', sx, sy);
-    e.hp = e.maxHp = 1400 + this.saveData.level * 60;   // примерно поровну на три фазы
+    e.hp = e.maxHp = 1700 + this.saveData.level * 70;   // примерно поровну на три фазы
     e.state = 'intro'; e.setFlipX(false);
     e.setAlpha(0);
     this.boss = e;
@@ -378,14 +378,15 @@ export class SourceScene extends FieldScene {
       s.glow.setPosition(s.x, s.y);
     });
     if (e.open) {
-      if (time > e.openUntil) { this.floatText(e.x, e.y - 112, SOURCE.shieldUp, '#9aff70', 10); this.growShrooms(e); }
+      if (time > e.nextSpit) { e.nextSpit = time + 2000; this.sporeRain(e, 2); }   // оглушён, но споры с него сыплются
+      if (time > e.openUntil) { this.floatText(e.x, e.y - 112, SOURCE.shieldUp, '#9aff70', 10); this.growShrooms(e); this.raiseHollows(2); }
       return;
     }
     e.setFlipX(this.player.x < e.x);
     if (time > e.nextSpit) {
-      e.nextSpit = time + 1900;
+      e.nextSpit = time + 1450;
       this.oneShot(e, 'attack', { frameRate: 14 });
-      if (e.spitN++ % 2) this.sporeRain(e); else this.sporeFan(e);
+      [() => this.sporeFan(e), () => this.sporeRain(e, 4), () => this.sporeBurst(e)][e.spitN++ % 3]();
     }
   }
 
@@ -428,7 +429,7 @@ export class SourceScene extends FieldScene {
     this.sfx('s_plop', { volume: 0.9, rate: 1.2 });
     if (this.shrooms.length) this.floatText(s.x, s.y - 14, `ещё ${this.shrooms.length}`, '#d8ff9a', 9);
     else {
-      e.open = true; e.openUntil = this.time.now + OPEN_MS;
+      e.open = true; e.openUntil = this.time.now + OPEN_MS; e.nextSpit = this.time.now + 1500;
       this.sfx('s_growl', { volume: 0.9, rate: 0.7 });
       this.cameras.main.shake(300, 0.01);
       this.oneShot(e, 'hurt', { lock: OPEN_MS });
@@ -445,9 +446,18 @@ export class SourceScene extends FieldScene {
     [-0.5, -0.25, 0, 0.25, 0.5].forEach((da) => this.spawnProjectile({ x: e.x, y, ang: a0 + da, speed: 150, dmg: this.mooseDmg() * 0.7, owner: 'enemy', tex: 'glow', scale: 0.35, add: true, tint: 0x9aff70, life: 2400 }));
   }
 
+  // Споры во все стороны двумя залпами: второй летит в промежутки первого
+  sporeBurst(e) {
+    for (let v = 0; v < 2; v++) this.time.delayedCall(v * 420, () => {
+      if (!e.active || e.hp <= 0 || e.open) return;
+      this.sfx('s_throw', { volume: 0.7, rate: 0.5 });
+      for (let i = 0; i < 12; i++) this.spawnProjectile({ x: e.x, y: e.y - 40, ang: ((i + v / 2) / 12) * Math.PI * 2, speed: 120, dmg: this.mooseDmg() * 0.6, owner: 'enemy', tex: 'glow', scale: 0.32, add: true, tint: 0x9aff70, life: 2800 });
+    });
+  }
+
   // Споры сверху: круг на снегу показывает, куда упадёт, — уходи из него
-  sporeRain(e) {
-    for (let k = 0; k < 3; k++) {
+  sporeRain(e, n) {
+    for (let k = 0; k < n; k++) {
       const x = this.player.x + (k ? Phaser.Math.Between(-80, 80) : 0), y = this.player.y + (k ? Phaser.Math.Between(-50, 50) : 0);
       const mark = this.add.ellipse(x, y, 60, 27, 0xff5a4a, 0.25).setStrokeStyle(1, 0xff8a7a, 0.9).setDepth(-3);
       const ball = this.add.image(x, y - 170, 'glow').setTint(0x9aff70).setScale(0.5).setBlendMode('ADD').setDepth(9000).setAlpha(0);
@@ -509,7 +519,13 @@ export class SourceScene extends FieldScene {
       this.sfx('s_hit_heavy', { volume: 1, rate: 0.45 });
       this.cameras.main.shake(320, 0.016);
       // в первой фазе волна короче и луж нет: рядом с ним можно драться
-      if (e.phase === 1) { this.bossRing(e, e.x, e.y + 4, 92, 40, 1.2, 0xe8dcc0); return; }
+      if (e.phase === 1) {
+        this.bossRing(e, e.x, e.y + 4, 92, 40, 1.2, 0xe8dcc0);
+        // вторая волна дальше первой: просто отскочить мало
+        const x = e.x, y = e.y + 4, mark = this.add.ellipse(x, y, 260, 112).setStrokeStyle(2, 0xff5a4a, 0.7).setDepth(-3);
+        this.time.delayedCall(520, () => { mark.destroy(); if (e.active && e.hp > 0 && !e.rooted) this.bossRing(e, x, y, 130, 56, 1, 0xe8dcc0); });
+        return;
+      }
       this.bossRing(e, e.x, e.y + 4, 120, 50, 1.4, 0x9aff70);
       const n = 4;
       for (let k = 0; k < n; k++) {
@@ -525,7 +541,12 @@ export class SourceScene extends FieldScene {
     e.state = 'recover'; e.until = time + 1000;
     this.sfx('s_groan', { volume: 0.9, rate: 0.6 });
     this.floatText(e.x, e.y - 110, SOURCE.rotcall, '#9aff70', 10);
-    const n = Math.min(2, 3 - this.adds);
+    this.raiseHollows(2);
+    this.time.delayedCall(300, () => this.afterStrike(e, this.time.now));
+  }
+
+  raiseHollows(max) {
+    const n = Math.min(max, 3 - this.adds);
     for (let k = 0; k < n; k++) {
       const p = this.rotPools[k] || { x: SPRING.x + (k ? 60 : -60), y: SPRING.y + 50 };
       const h = this.spawnEnemy('hollow', p.x, p.y);
@@ -537,7 +558,6 @@ export class SourceScene extends FieldScene {
         this.tweens.add({ targets: d, y: d.y - Phaser.Math.Between(20, 50), x: d.x + Phaser.Math.Between(-16, 16), alpha: 0, duration: 600, onComplete: () => d.destroy() });
       }
     }
-    this.time.delayedCall(300, () => this.afterStrike(e, this.time.now));
   }
 
   // Лужа Гнили: стоишь в ней — жжёт

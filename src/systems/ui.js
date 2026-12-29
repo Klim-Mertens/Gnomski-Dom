@@ -52,16 +52,34 @@ export class Dialogue {
     this.face = scene.add.image(17, H - 55, '__DEFAULT').setOrigin(0).setScrollFactor(0).setDepth(9992).setVisible(false);
     this.name = txt(scene, 18, H - 60, '', 8, '#6ff0e0', { bold: true }).setScrollFactor(0).setDepth(9991);
     this.body = txt(scene, 18, H - 49, '', 8, '#e8dccc', { wrap: W - 40 }).setScrollFactor(0).setDepth(9991);
-    this.hint = txt(scene, W - 16, H - 14, '[Пробел]', 6, '#8a8090', { origin: [1, 0.5] }).setScrollFactor(0).setDepth(9991);
+    this.hint = txt(scene, W - 16, H - 14, 'Пробел — дальше (держи — быстро) · L — пропустить', 6, '#8a8090', { origin: [1, 0.5] }).setScrollFactor(0).setDepth(9991);
     this.active = false; this.queue = [];
     this.hide();
+    this.watchKeys(scene);
   }
 
-  // slow — реплику можно закрыть, только когда прошло время на чтение (сцены с Регентом)
+  // Зажатый Пробел быстро листает реплики. Нажатие, начатое до разговора (перекат в бою), не считается.
+  watchKeys(scene) {
+    let at = 0;
+    const kb = scene.input.keyboard, space = kb.addKey('SPACE');
+    kb.on('keydown-SPACE', (ev) => { if (!ev.repeat) at = performance.now(); });
+    scene.time.addEvent({ delay: 90, loop: true, callback: () => {
+      if (!this.active || !space.isDown || performance.now() - at < 400) return;
+      if (at > this.openedAt || scene.hurrying) this.next(true);
+    } });
+  }
+
+  // Пропустить весь разговор: реплики закрываются по очереди, и всё, что должно случиться после них, случается
+  skip() {
+    for (let n = 0; this.active && n < 500; n++) this.next(true);
+  }
+
+  // slow — важная сцена: дописанную реплику нельзя закрыть тем же быстрым нажатием, что её дописало
   show(name, lines, onDone, slow = false) {
     // уже идёт разговор — новый ждёт своей очереди (раньше он затирал старый, и сцена могла зависнуть)
     if (this.active) { this.queue.push([name, lines, onDone, slow]); return; }
     this.slow = slow;
+    if (!this.chained) this.openedAt = performance.now();
     this.lines = lines; this.i = 0; this.onDone = onDone; this.active = true;
     this.box.setVisible(true); this.name.setVisible(true).setText(name);
     this.body.setVisible(true); this.hint.setVisible(true);
@@ -84,10 +102,7 @@ export class Dialogue {
   typeLine() {
     const full = this.lines[this.i];
     this.typing = true; this.shown = 0;
-    this.readyAt = this.slow ? this.scene.time.now + 1500 + full.length * 50 : 0;
-    this.hint.setVisible(!this.slow);
-    this.hintTimer?.remove();
-    if (this.slow) this.hintTimer = this.scene.time.delayedCall(1500 + full.length * 50, () => this.active && this.hint.setVisible(true));
+    this.readyAt = 0;
     this.timer?.remove();
     this.timer = this.scene.time.addEvent({
       delay: 22, repeat: full.length - 1,
@@ -99,17 +114,21 @@ export class Dialogue {
     });
   }
 
-  // Вызывать по нажатию «продолжить»
-  next() {
+  // Вызывать по нажатию «продолжить». force — быстрое листание: без паузы между строками
+  next(force = false) {
     if (!this.active) return;
     if (this.typing) { // первое нажатие дописывает строку сразу
-      this.timer.remove(); this.typing = false; this.body.setText(this.lines[this.i]); return;
+      this.timer.remove(); this.typing = false; this.body.setText(this.lines[this.i]);
+      if (this.slow) this.readyAt = this.scene.time.now + 350;
+      return;
     }
-    if (this.scene.time.now < this.readyAt) return;
+    if (!force && this.scene.time.now < this.readyAt) return;
     this.i++;
     if (this.i >= this.lines.length) {
+      this.chained = true;   // следующая реплика той же сцены открывается прямо отсюда
       this.hide(); this.onDone?.();
       if (!this.active && this.queue.length) this.show(...this.queue.shift());
+      this.chained = false;
     }
     else this.typeLine();
   }

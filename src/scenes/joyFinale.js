@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { save } from '../systems/save.js';
 import { headAt } from '../systems/smile.js';
+import { txt } from '../systems/ui.js';
 import { FINALE } from '../data/joyTexts.js';
 
 // Финал истории на сгоревшей площади: король всё вспомнил и вышел к людям сам.
@@ -15,6 +16,8 @@ export const JoyFinaleMixin = {
     this.arena?.stop(); this.player.setVelocity(0);
     const cam = this.cameras.main;
     cam.stopFollow(); cam.setBounds(0, 0, this.worldW, this.worldH);
+
+    this.skipHint = txt(this, this.scale.width / 2, 12, 'держи Пробел — быстрее · L — пропустить', 7, '#c8b8a8', { origin: 0.5 }).setScrollFactor(0).setDepth(9700);
 
     // все по местам: троица слева, Маришка с мужиком справа, середина свободна
     this.player.setPosition(716, 622).setFlipX(false);
@@ -121,9 +124,12 @@ export const JoyFinaleMixin = {
     this.sfx('s_heal', { volume: 0.7, rate: 0.7 });
     this.tweens.add({ targets: tr, scale: 1.7, duration: 3600, ease: 'Sine.inOut' });
     this.tweens.add({ targets: g, scale: 1.6, duration: 3600, ease: 'Sine.inOut' });
-    this.time.delayedCall(4000, () => this.playScript(FINALE.grown, () => this.philosophyCard(FINALE.phrase, () => {
-      this.saveData.flags.finale = true; save(this.saveData);
-      this.leaveTo('Chapter', { chapter: 'epilogue', next: 'Credits', part: 'joy' });
-    }), true));
+    this.time.delayedCall(4000, () => this.playScript(FINALE.grown, () => this.philosophyCard(FINALE.phrase, () => this.endFinale()), true));
+  },
+
+  endFinale() {
+    if (this.leaving) return;
+    this.saveData.flags.finale = true; save(this.saveData);
+    this.leaveTo('Chapter', { chapter: 'epilogue', next: 'Credits', part: 'joy' });
   },
 };

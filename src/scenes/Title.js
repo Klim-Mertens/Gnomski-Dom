@@ -4,6 +4,7 @@ import { txt } from '../systems/ui.js';
 import { load, defaultSave, save, wipe } from '../systems/save.js';
 import { buildLandscape } from './Intro.js';
 import { audio } from '../systems/audio.js';
+import { playTheme } from '../systems/customMusic.js';
 import { originY } from '../data/spriteFrames.js';
 import { toggleDev } from './Dev.js';
 
@@ -14,7 +15,7 @@ export class TitleScene extends Phaser.Scene {
   create() {
     this.starting = false; this.sureNew = false; this.lastSel = undefined;
     const W = this.scale.width, H = this.scale.height;
-    audio(this.game).music('m_title', this);
+    playTheme(this);
     this.land = buildLandscape(this);
     this.land.pan(160);
     this.add.rectangle(0, 0, W, H, 0x07040c, 0.45).setOrigin(0);   // затемнение под меню
