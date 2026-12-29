@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { txt } from '../systems/ui.js';
-import { audio } from '../systems/audio.js';
+import { playTheme } from '../systems/customMusic.js';
 
 // Катсцены: слои пейзажа с параллаксом, снег, туман и титры.
 // Наборы слоёв: [картинка, скорость параллакса]
@@ -49,7 +49,7 @@ export class IntroScene extends Phaser.Scene {
 
   create() {
     const W = this.scale.width, H = this.scale.height;
-    audio(this.game).music('m_title', this, 2500);
+    playTheme(this, 2500);
     this.land = buildLandscape(this);
     this.panT = 0;
     this.cameras.main.fadeIn(2000);
@@ -72,6 +72,7 @@ export class IntroScene extends Phaser.Scene {
     this.time.delayedCall(1500, next);
     this.input.keyboard.on('keydown-SPACE', () => this.finish());
     this.input.keyboard.on('keydown-ENTER', () => this.finish());
+    this.input.keyboard.on('keydown-L', () => this.finish());
   }
 
   update(_t, dt) {

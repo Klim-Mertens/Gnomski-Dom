@@ -38,12 +38,12 @@ export const ENEMY_TYPES = {
   // Глава VIII. «Счастливый» — Пустой в бумажной маске: хлипкий, но быстрый и бросается (маску рисует локация)
   happy: { hp: 44, dmg: 6, speed: 74, xp: 16, reach: 70, windup: [340, 560], chainGap: 340, body: [18, 10, 31, 66], smear: 0xffe08a, skin: 'hollow',
     combo: [['lunge'], ['lunge', 'swipe'], ['swipe', 'swipe']] },
-  // Босс главы VIII: удары fan / balls / rain / laugh / happy — в Joy.js (customStrike)
-  inq: { hp: 1700, dmg: 12, speed: 50, xp: 420, reach: 96, windup: [520, 800], chainGap: 420, body: [30, 14, 25, 63], smear: 0xffc060, skin: 'inquisitor',
-    poise: true, boss: true, windFrame: 3, hurtW: 12, name: 'Инквизитор Счастья', rage: ['Маска треснула', 'МАСКА ТРЕСНУЛА ПОПОЛАМ'], gapMoves: [['balls'], ['rain']],
-    combo: [['fan'], ['fan', 'balls'], ['rain'], ['balls']],
-    combo2: [['happy'], ['fan', 'fan'], ['rain', 'fan'], ['balls', 'balls']],
-    combo3: [['fan', 'fan', 'balls'], ['rain', 'balls'], ['happy', 'fan'], ['balls', 'balls', 'fan']] },
+  // Босс главы VIII: удары fan / balls / rain / happy / dash / whirl — в joyBoss.js (customStrike). chain — серию не бросает, даже если герой отбежал
+  inq: { hp: 1850, dmg: 13, speed: 60, xp: 420, reach: 96, windup: [440, 680], chainGap: 340, chain: true, body: [30, 14, 25, 63], smear: 0xffc060, skin: 'inquisitor',
+    poise: true, boss: true, windFrame: 3, hurtW: 12, name: 'Инквизитор Счастья', rage: ['Маска треснула', 'МАСКА ТРЕСНУЛА ПОПОЛАМ'], gapMoves: [['dash'], ['balls', 'dash'], ['rain']],
+    combo: [['fan', 'balls'], ['fan', 'dash'], ['rain', 'fan'], ['balls', 'balls']],
+    combo2: [['happy', 'dash'], ['fan', 'fan', 'dash'], ['whirl'], ['rain', 'dash'], ['dash', 'fan']],
+    combo3: [['dash', 'dash', 'fan'], ['whirl', 'dash'], ['happy', 'rain', 'fan'], ['fan', 'fan', 'balls'], ['rain', 'whirl']] },
   // Босс главы IV. boss — не отлетает от ударов, windFrame — кадр замаха (меч поднят), slam — удар по земле с волной
   // Три фазы по здоровью (см. bossPhase): с каждой он быстрее, замахи короче, передышки меньше, ударов больше.
   hknight: { hp: 900, dmg: 15, speed: 42, xp: 260, reach: 70, windup: [520, 820], chainGap: 380, body: [40, 14, 20, 63], smear: 0x6ff0e0,
@@ -53,10 +53,10 @@ export const ENEMY_TYPES = {
     combo3: [['spin', 'spin'], ['wave', 'wave', 'wave'], ['charge', 'leap', 'slam'], ['leap', 'spin'], ['slash', 'slash', 'thrust', 'spin']] },
   // Босс главы VII. Удары gore/stomp/rotcall — в Source.js (customStrike), antler — обычный взмах рогами.
   // Фазы у него свои, под каждого героя (Source.js, MOOSE_PHASES). hurtW — полуширина туши: по ней легче попасть.
-  moose: { hp: 1100, dmg: 16, speed: 54, xp: 340, reach: 84, windup: [560, 860], chainGap: 420, body: [96, 18, -8, 60], smear: 0x8ae060,
+  moose: { hp: 1100, dmg: 18, speed: 60, xp: 340, reach: 84, windup: [480, 740], chainGap: 360, chain: true, body: [96, 18, -8, 60], smear: 0x8ae060,
     poise: true, boss: true, windFrame: 3, hitR: 64, hurtW: 30, name: 'Гнилой Лось', gapMoves: [['gore']],
-    combo: [['stomp'], ['antler', 'antler'], ['antler', 'stomp']],
-    combo2: [['rotcall'], ['gore', 'gore'], ['gore', 'stomp'], ['rotcall', 'gore'], ['stomp', 'stomp']] },
+    combo: [['stomp', 'antler'], ['antler', 'antler', 'stomp'], ['antler', 'stomp'], ['gore', 'antler']],
+    combo2: [['rotcall', 'gore'], ['gore', 'gore', 'gore'], ['gore', 'stomp'], ['stomp', 'gore', 'stomp']] },
 };
 // урон врагов растёт с уровнем отряда
 const enemyDmgMul = (lvl) => Phaser.Math.Clamp(0.6 + 0.08 * (lvl - 1), 0.85, 1.3);
@@ -71,7 +71,7 @@ export class FieldScene extends Phaser.Scene {
     this.dead = false; this.levelUpOpen = false; this.dodging = false; this.leaving = false;
     this.interactables = []; this.exits = []; this.npcs = [];
     this.nextAttack = 0; this.lungeUntil = 0; this.invuln = 0; this.nextBarkAt = 0;
-    this.clearAnnounce = null; this.announcing = false;
+    this.clearAnnounce = null; this.announcing = false; this.closeCard = null;
     // объект сцены живёт между заходами: сбрасываем всё, что могло остаться от прерванной сцены
     this.busy = false; this.cinematic = false; this.blocking = false; this.charge = null;
     this.chopActive = false; this.recUi = null; this.bossFight = false; this.boss = null; this.bossBar = null; this.bossRef = null;
@@ -402,6 +402,7 @@ export class FieldScene extends Phaser.Scene {
     this.input.on('wheel', (_p, _o, _dx, dy) => this.cycleWeapon(dy > 0 ? 1 : -1));
     this.input.keyboard.on('keydown-SPACE', (ev) => {
       if (this.dialogue.active) return ev.repeat ? undefined : this.dialogue.next();   // зажатая клавиша не листает
+      if (this.closeCard && !ev.repeat) return this.closeCard();
       if (this.busy) return;
       this.tryDodge();
     });
@@ -415,6 +416,11 @@ export class FieldScene extends Phaser.Scene {
       if (ev.repeat) return;
       if (this.dialogue.active) return this.dialogue.next();
       if (this.nearest && !this.dead && !this.levelUpOpen && !this.busy) this.nearest.action();
+    });
+    // L — пропустить: карточку с фразой, разговор или сцену, если локация это умеет
+    this.input.keyboard.on('keydown', (ev) => {
+      if (ev.code !== 'KeyL' || ev.repeat || this.leaving) return;
+      if (this.closeCard) this.closeCard(); else if (this.dialogue.active) this.dialogue.skip(); else this.skipScene?.();
     });
     this.facing = new Phaser.Math.Vector2(1, 0);
   }
@@ -1497,7 +1503,13 @@ export class FieldScene extends Phaser.Scene {
     this.player.sayText?.destroy();
     this.companions.forEach((c) => c.sayText?.destroy());
     this.nextBarkAt = this.time.now + 9000;
-    this.tweens.add({ targets: all, alpha: 1, duration: 1200, hold: 6000, yoyo: true, onComplete: () => { all.forEach((o) => o.destroy()); onDone?.(); } });
+    const tw = this.tweens.add({ targets: all, alpha: 1, duration: 1200, hold: 6000, yoyo: true, onComplete: () => this.closeCard?.() });
+    const since = performance.now();
+    this.closeCard = () => {   // сама по времени или раньше: Пробел, L
+      if (performance.now() - since < 400) return;
+      this.closeCard = null;
+      tw.remove(); all.forEach((o) => o.destroy()); onDone?.();
+    };
   }
 
   showBossBar(e) {
@@ -1521,7 +1533,7 @@ export class FieldScene extends Phaser.Scene {
     if (!e.active || e.state === 'stagger') return;
     if (e.comboQ.length && e.target?.active && !e.target.down) {
       const d = Phaser.Math.Distance.Between(e.x, e.y, e.target.x, e.target.y);
-      if (d < e.T.reach + 40 || e.T.ranged || e.comboQ[0] === 'lunge') { this.telegraph(e, time, e.T.chainGap, meta); return; }
+      if (d < e.T.reach + 40 || e.T.ranged || e.T.chain || e.comboQ[0] === 'lunge') { this.telegraph(e, time, e.T.chainGap, meta); return; }
     }
     e.comboQ = [];
     e.state = 'recover'; e.until = time + Phaser.Math.Between(800, 1200) * (e.recMul || 1);

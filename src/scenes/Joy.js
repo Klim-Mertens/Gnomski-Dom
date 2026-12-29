@@ -14,7 +14,7 @@ export class JoyScene extends CityScene {
 
   init(data) {
     super.init(data);
-    this.folk = []; this.inq = null; this.finaleOn = false;
+    this.folk = []; this.inq = null; this.finaleOn = false; this.hurrying = false; this.skipHint = null;
     this.initBoss();
   }
 
@@ -85,6 +85,7 @@ export class JoyScene extends CityScene {
   buildAtmosphere() {
     super.buildAtmosphere();
     this.smile = new Smile(this);
+    this.keySpace = this.input.keyboard.addKey('SPACE');
   }
 
   // ---------- ЖИТЕЛИ ----------
@@ -121,9 +122,20 @@ export class JoyScene extends CityScene {
     this.mist.tilePositionX = cam.scrollX * 1.1 + time * 0.008; this.mist.tilePositionY = cam.scrollY * 1.1;
     this.crowd.setVolume(0);
     this.masks.update();
+    this.hurry();
     this.smile.update(time, dt, { active: fight && !this.dead && !this.leaving });
     if (!this.dead && !this.leaving) this.updateBoss(time);
   }
+
+  // Сценки главы (речь, король, медведь): зажатый Пробел ускоряет всё, что движется само
+  hurry() {
+    this.hurrying = this.busy && !this.dead && this.keySpace.isDown;
+    this.time.timeScale = this.tweens.timeScale = this.hurrying && !this.dialogue.active ? 5 : 1;
+    this.skipHint?.setVisible(!this.dialogue.active && !this.closeCard);
+  }
+
+  // L вне разговора: из финала — сразу к эпилогу
+  skipScene() { if (this.finaleOn) this.endFinale(); }
 
   // Когда скалишься, быстро не походишь
   updatePlayer(time, dt) {

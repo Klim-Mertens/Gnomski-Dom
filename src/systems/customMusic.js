@@ -1,5 +1,7 @@
 // «Своя музыка»: игрок выбирает mp3 со своего компьютера, файл хранится только в его браузере
 // (IndexedDB) и никуда не отправляется. В репозиторий и на сайт чужая музыка не попадает.
+import { audio } from './audio.js';
+
 const DB = 'gnomski-dom-music', STORE = 'tracks';
 
 function open() {
@@ -48,4 +50,22 @@ export async function decodeInto(game, key, blob, done) {
     game.sound.once(`decoded`, (k) => { if (k === key) done(true); });
     game.sound.decodeAudio(key, buf);
   } catch { done(false); }
+}
+
+// Главная тема игры звучит в начале (легенда, титул) и в титрах. Если игрок поставил в титрах свой файл — он же играет и в начале.
+const THEME = 'm_credits', OWN = 'custom_m_credits', DECODE_MS = 6000;
+export async function playTheme(scene, fade = 1200) {
+  const { game } = scene, a = audio(game);
+  if (a.currentKey === THEME || a.currentKey === OWN) return;
+  const own = await loadTrack(THEME);
+  let settled = false;
+  const play = (key) => {
+    if (settled) return;
+    settled = true;
+    if (scene.scene.isActive() || scene.scene.isPaused()) a.music(key, scene, fade);   // пока файл разбирался, могли уйти в игру
+  };
+  if (!own) return play(THEME);
+  if (game.cache.audio.exists(OWN)) return play(OWN);
+  setTimeout(() => play(THEME), DECODE_MS);   // файл битый — браузер об этом молчит
+  decodeInto(game, OWN, own, (ok) => play(ok ? OWN : THEME));
 }
