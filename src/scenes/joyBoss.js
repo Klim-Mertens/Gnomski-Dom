@@ -36,8 +36,40 @@ export const JoyBossMixin = {
     this.time.delayedCall(1000, () => this.playScript(retry ? JOY.retry : JOY.intro, () => {
       this.clearSquare();
       [this.marishka, this.crazy].forEach((s, i) => this.time.delayedCall(500 + i * 1500, () => this.say(s, JOY.freed[i], i ? '#ffd040' : '#ff90c0', 2600)));
-      this.time.delayedCall(4200, () => this.beginFight(e, JOY.title));
+      this.time.delayedCall(4200, () => this.rulesCard(() => this.beginFight(e, JOY.title)));
     }));
+  },
+
+  // Правила колец: слово, кольцо того же цвета и что делать с клавишей E. Висит, пока игрок сам не закроет.
+  rulesCard(onDone) {
+    const W = this.scale.width, H = this.scale.height, R = JOY.rules, all = [];
+    const put = (o) => { all.push(o.setScrollFactor(0).setDepth(9995)); return o; };
+    const t = (x, y, s, size, color, o = {}) => put(txt(this, x, y, s, size, color, { origin: [0.5, 0], align: 'center', ...o }));
+    put(this.add.rectangle(W / 2, H / 2, W, H, 0x07040c, 0.6));
+    put(this.add.rectangle(W / 2, H / 2, 420, 226, 0x0d0814, 0.96).setStrokeStyle(1, 0xc8a060));
+    t(W / 2, 30, R.title, 14, '#e0b040', { pixel: true, strokeThickness: 4 });
+    t(W / 2, 52, R.sub, 8, '#e8dccc', { wrap: 390 });
+    [[-102, JOY.laugh, R.gold, GOLD, '#ffd050'], [102, JOY.cry, R.blue, BLUE, '#80b8ff']].forEach(([dx, word, [ring, key, text], col, css]) => {
+      const x = W / 2 + dx;
+      put(this.add.rectangle(x, 137, 194, 124, 0x15101e, 1).setStrokeStyle(1, col, 0.8));
+      t(x, 80, `«${word}»`, 14, css, { pixel: true, strokeThickness: 4 });
+      const e = put(this.add.ellipse(x, 113, 130, 30).setStrokeStyle(3, col, 1));
+      this.tweens.add({ targets: e, scale: { from: 0.3, to: 1 }, alpha: { from: 1, to: 0.2 }, duration: 1300, repeat: -1 });
+      t(x, 108, ring, 8, css, { strokeThickness: 3 });
+      t(x, 130, key, 14, '#ffffff', { bold: true, strokeThickness: 3 });
+      t(x, 154, text, 8, '#c8b8c8', { wrap: 178 });
+    });
+    R.notes.forEach((s, i) => t(W / 2, 205 + i * 12, s, 8, '#e8dccc'));
+    t(W / 2, 231, R.go, 8, '#e0b040');
+    this.scene.setVisible(false, 'Hud');   // полоски и задание не лезут на карточку
+    this.events.once('shutdown', () => this.scene.setVisible(true, 'Hud'));   // ушли отсюда через меню глав
+    const since = performance.now();
+    this.closeCard = () => {
+      if (performance.now() - since < 600) return;   // случайное нажатие из разговора карточку не закроет
+      this.closeCard = null; this.scene.setVisible(true, 'Hud');
+      all.forEach((o) => { this.tweens.killTweensOf(o); o.destroy(); });
+      onDone();
+    };
   },
 
   spawnInq(y = C.y - 70) {
@@ -198,7 +230,7 @@ export const JoyBossMixin = {
       const gold = kind === 'gold', col = gold ? GOLD : BLUE;
       // подсказка: цвет и слово, потом само кольцо
       const h = headAt(e);
-      this.shout(gold ? JOY.laugh : JOY.cry, gold ? '#ffd050' : '#80b8ff', i, kinds.length);
+      this.shout(gold ? JOY.laugh : JOY.cry, gold ? JOY.laughKey : JOY.cryKey, gold ? '#ffd050' : '#80b8ff', i, kinds.length);
       this.floatText(e.x, h.y - 34, gold ? 'ХА-ХА-ХА!' : 'у-у-у...', gold ? '#ffd050' : '#80b8ff', 12);
       const aura = this.add.ellipse(e.x, e.y, 150, 90).setStrokeStyle(3, col, 0.9).setDepth(-3);
       this.tweens.add({ targets: aura, scaleX: 0.15, scaleY: 0.15, duration: warn, onComplete: () => aura.destroy() });
@@ -216,10 +248,12 @@ export const JoyBossMixin = {
   },
 
   // Команда крупно сверху экрана: сколько колец в приступе, столько и слов в ряд
-  shout(str, color, i, n) {
-    const t = txt(this, this.scale.width / 2 + (i - (n - 1) / 2) * 110, 62, str, 18, color, { origin: 0.5, pixel: true, strokeThickness: 5 }).setScrollFactor(0).setDepth(9850).setScale(1.5);
+  shout(str, key, color, i, n) {
+    const x = this.scale.width / 2 + (i - (n - 1) / 2) * 110;
+    const k = txt(this, x, 82, key, 10, '#ffffff', { origin: 0.5, bold: true, strokeThickness: 4 }).setScrollFactor(0).setDepth(9850);
+    const t = txt(this, x, 62, str, 18, color, { origin: 0.5, pixel: true, strokeThickness: 5 }).setScrollFactor(0).setDepth(9850).setScale(1.5);
     this.tweens.add({ targets: t, scale: 1, duration: 180, ease: 'Back.out' });
-    this.tweens.add({ targets: t, alpha: 0, duration: 300, delay: 1700, onComplete: () => t.destroy() });
+    this.tweens.add({ targets: [t, k], alpha: 0, duration: 300, delay: 1700, onComplete: () => { t.destroy(); k.destroy(); } });
   },
 
   updateRings(time) {
