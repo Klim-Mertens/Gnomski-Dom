@@ -414,6 +414,7 @@ export class FieldScene extends Phaser.Scene {
     this.input.keyboard.on('keydown-R', () => this.tryRage());
     this.input.keyboard.on('keydown-E', (ev) => {
       if (ev.repeat) return;
+      if (this.closeCard) return this.closeCard();
       if (this.dialogue.active) return this.dialogue.next();
       if (this.nearest && !this.dead && !this.levelUpOpen && !this.busy) this.nearest.action();
     });
